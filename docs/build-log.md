@@ -13,3 +13,5 @@ belong in `docs/adr/`.
 - Added the 8-employer roster and config invariant tests.
 - Deferred simulator engine logic, Supabase migrations, Terraform, dbt models,
   and the Streamlit app to later phases.
+- CI checkout now fetches `refs/pull/<n>/merge` on pull requests so the default
+  token can retrieve the merge commit.
