@@ -8,12 +8,7 @@ from pathlib import Path
 from shiftwise_sim.engine import OPERATIONAL_TABLES
 from shiftwise_sim.writer import read_jsonl
 
-MIGRATION_PATH = (
-    Path(__file__).resolve().parents[2]
-    / "supabase"
-    / "migrations"
-    / "202612250001_operational_source.sql"
-)
+MIGRATIONS_DIR = Path(__file__).resolve().parents[2] / "supabase" / "migrations"
 
 PRIMARY_KEYS = {
     "employers": "employer_id",
@@ -36,7 +31,8 @@ def load_operational_tables(operational_dir: Path) -> bool:
 
     with psycopg.connect(db_url) as connection:
         with connection.cursor() as cursor:
-            cursor.execute(MIGRATION_PATH.read_text(encoding="utf-8"))
+            for migration_path in sorted(MIGRATIONS_DIR.glob("*.sql")):
+                cursor.execute(migration_path.read_text(encoding="utf-8"))
             for table_name in LOAD_ORDER:
                 rows = read_jsonl(operational_dir / f"{table_name}.jsonl")
                 if not rows:

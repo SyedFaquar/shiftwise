@@ -32,3 +32,16 @@ belong in `docs/adr/`.
 - Supabase credentials now come from the `SUPABASE_DB_URL` GitHub secret.
   `.env.example` was removed. The load workflow is manual
   (`Simulate and load Supabase`).
+
+## 2026-12-25 — Phase 2: Extract and landing
+
+- Added Terraform for the Cloudflare R2 bucket and documented `landing/`,
+  `raw/`, `quarantine/`, `exports/`, and `state/` prefixes.
+- Implemented incremental Supabase extracts with a 1-hour watermark overlap
+  and Parquet writes under `raw/supabase/`.
+- Added client HR, settlement, and payroll-deduction contracts, plus landing,
+  checksum skip, versioning, quarantine `reason.json`, and the manifest.
+- Shipped a thin BLS JOLTS quits-by-industry extractor. DOL, Indeed, and Open
+  States stay later-phase work.
+- Accepted ADR 0003: watermark overlap instead of log-based CDC. ADR 0002
+  already records the operational source schema.

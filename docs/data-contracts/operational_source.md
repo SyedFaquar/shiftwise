@@ -8,6 +8,9 @@ extract copies live in `simulator/output/extract/` with
 Worker identifiers are SHA-256 hashes. The source stores no person names, SSNs,
 or bank details.
 
+Phase 2 adds `updated_at` on every operational table so incremental extracts
+can watermark on that column. Grain is unchanged.
+
 ## employers
 
 - Grain: one row = one employer

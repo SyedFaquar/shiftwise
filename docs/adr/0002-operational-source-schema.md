@@ -58,8 +58,8 @@ Operational grain:
 
 ### Neutral
 
-- Public labor-market APIs remain a Phase 3 extract. Phase 1 uses documented
-  calibration constants, not live API pulls.
+- Phase 1 uses documented calibration constants, not live API pulls. Phase 2
+  adds a thin BLS JOLTS extract; remaining public sources stay later work.
 
 ## Alternatives considered
 

@@ -43,10 +43,12 @@ make setup     # uv sync
 make lint      # ruff check, ruff format --check, sqlfluff when .sql files exist
 make test      # pytest
 make simulate  # seeded product-data generation
+make extract   # incremental Supabase pull and thin BLS JOLTS extract
+make land      # contract-check landing files into raw or quarantine
 ```
 
-Future-phase targets (`extract`, `land`, `load`, `build`, `export`, `app`)
-print the phase that implements them until that work lands.
+Future-phase targets (`load`, `build`, `export`, `app`) print the phase that
+implements them until that work lands.
 
 ## AI commands
 

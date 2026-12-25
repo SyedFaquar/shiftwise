@@ -1,7 +1,7 @@
 """Public labor-market API extractors.
 
-Phase 0 exposes the package boundary only. BLS, DOL, Indeed, and Open States
-clients land in Phase 3.
+Phase 2 ships a thin BLS JOLTS quits-by-industry pull. DOL, Indeed, and Open
+States remain later-phase work.
 """
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"

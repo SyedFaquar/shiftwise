@@ -97,6 +97,10 @@ def _new_worker(
     )
 
 
+def _utc_midnight(day: date) -> str:
+    return datetime(day.year, day.month, day.day, tzinfo=UTC).isoformat()
+
+
 def _employer_row(employer: Employer) -> dict[str, Any]:
     return {
         "employer_id": employer.employer_id,
@@ -107,10 +111,12 @@ def _employer_row(employer: Employer) -> dict[str, Any]:
         "pay_frequency": employer.pay_frequency,
         "go_live_date": employer.go_live_date.isoformat(),
         "is_largest_client": employer.is_largest_client,
+        "updated_at": _utc_midnight(employer.go_live_date),
     }
 
 
 def _worker_row(worker: WorkerSpell) -> dict[str, Any]:
+    stamp = worker.terminated_date or worker.hired_date
     return {
         "worker_id": worker.worker_id,
         "employer_id": worker.employer_id,
@@ -118,6 +124,7 @@ def _worker_row(worker: WorkerSpell) -> dict[str, Any]:
         "terminated_date": worker.terminated_date.isoformat() if worker.terminated_date else None,
         "hourly_wage_usd": worker.hourly_wage_usd,
         "state": worker.state,
+        "updated_at": _utc_midnight(stamp),
     }
 
 
@@ -188,6 +195,7 @@ def _simulate_employer(
                     "hours_worked": hours,
                     "hourly_wage_usd": wage,
                     "gross_pay_usd": gross,
+                    "updated_at": _utc_midnight(day),
                 }
             )
             period_gross[worker.worker_id] += gross
@@ -216,6 +224,7 @@ def _simulate_employer(
                             "amount_usd": amount,
                             "fee_usd": config.transfer_fee_usd,
                             "status": "settled",
+                            "updated_at": transfer_ts.isoformat(),
                         }
                     )
                     period_transfers[worker.worker_id] += amount
@@ -270,6 +279,7 @@ def _close_pay_period(
             "period_start": period_start.isoformat(),
             "period_end": period_end.isoformat(),
             "pay_date": (period_end + timedelta(days=2)).isoformat(),
+            "updated_at": _utc_midnight(period_end + timedelta(days=2)),
         }
     )
     worker_ids = sorted(set(period_gross) | set(period_transfers))
@@ -290,6 +300,7 @@ def _close_pay_period(
                 "gross_pay_usd": gross,
                 "transfer_deduction_usd": deduction,
                 "net_pay_usd": _round_money(gross - deduction),
+                "updated_at": _utc_midnight(period_end + timedelta(days=2)),
             }
         )
 
@@ -319,6 +330,7 @@ def _apply_monthly_quits(
     for row in tables["workers"]:
         if row["worker_id"] in leaver_ids:
             row["terminated_date"] = termination_date.isoformat()
+            row["updated_at"] = _utc_midnight(termination_date)
 
     hire_date = day + timedelta(days=1)
     if hire_date > config.history_end:

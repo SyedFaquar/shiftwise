@@ -1,0 +1,2 @@
+transfer_id,worker_id,employer_id,transfer_ts,amount_usd,fee_usd,status
+xfr_0123456789abcdef01234567,wrk_0123456789abcdef01234567,emp_northstar_mart,2024-03-01T18:00:00+00:00,40.00,2.99,settled

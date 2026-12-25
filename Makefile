@@ -24,10 +24,10 @@ simulate:
 	PYTHONPATH=$(PYTHONPATH_VALUE) $(UV) run python -m shiftwise_sim
 
 extract:
-	@echo "Phase 3 implements extract: public labor-market API pulls (BLS JOLTS, DOL, Indeed, Open States)."
+	PYTHONPATH=$(PYTHONPATH_VALUE) $(UV) run python -m shiftwise_pipeline extract
 
 land:
-	@echo "Phase 2 implements land: append-only raw and quarantine writes to Cloudflare R2."
+	PYTHONPATH=$(PYTHONPATH_VALUE) $(UV) run python -m shiftwise_pipeline land
 
 load:
 	@echo "Phase 4 implements load: warehouse loads into Snowflake, then MotherDuck."

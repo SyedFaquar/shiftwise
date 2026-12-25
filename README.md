@@ -32,8 +32,8 @@ flowchart LR
 | --- | --- | --- |
 | 0 | Setup and conventions | Repo scaffold, CI, ADRs, employer roster |
 | 1 | Simulated product source | Seeded simulator and Supabase operational schema |
-| 2 | Landing zones | Terraform and append-only R2 raw / quarantine buckets |
-| 3 | Public data pipeline | Extract, land, and load BLS, DOL, Indeed, and Open States |
+| 2 | Extract and landing | Terraform R2 prefixes, incremental Supabase pulls, file contracts, and a thin BLS JOLTS extract |
+| 3 | Public data pipeline | Remaining DOL, Indeed, and Open States extracts plus warehouse loads |
 | 4 | Warehouse and staging | Snowflake then MotherDuck loads and dbt `stg_` models |
 | 5 | Core models | `int_`, `fct_`, and `dim_` models with declared grain |
 | 6 | Marts and analysis | `mart_` / `rpt_` tables, MD and NV reports, largest-client waterfall |
@@ -50,7 +50,10 @@ make simulate
 ```
 
 `make setup` runs `uv sync`. `make simulate` writes seeded operational JSONL to
-`simulator/output/`. Supabase loads use the `SUPABASE_DB_URL` GitHub secret
+`simulator/output/`. `make extract` pulls operational tables and BLS JOLTS
+quits into local storage or Cloudflare R2. `make land` validates files in
+`landing/` and writes accepted objects to `raw/` or failed objects to
+`quarantine/`. Supabase loads use the `SUPABASE_DB_URL` GitHub secret
 through the **Simulate and load Supabase** workflow. Never commit secrets.
 
 ## Repository layout
@@ -63,7 +66,7 @@ pipeline/             Extract, land, and load jobs
 transform/            dbt project (later phases)
 app/                  Streamlit app (later phases)
 supabase/migrations/  Operational schema
-infra/terraform/      Cloud landing infrastructure (later phases)
+infra/terraform/      Cloudflare R2 bucket and HCP Terraform remote state
 tests/                Pytest suite
 ```
 
