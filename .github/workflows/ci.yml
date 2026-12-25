@@ -11,10 +11,18 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Check out repository
-        uses: actions/checkout@v4
-        with:
-          # Pull request jobs fetch the advertised merge ref.
-          ref: ${{ github.event_name == 'pull_request' && format('refs/pull/{0}/merge', github.event.number) || github.ref }}
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          CHECKOUT_REF: ${{ github.event_name == 'pull_request' && format('refs/pull/{0}/merge', github.event.pull_request.number) || github.ref_name }}
+        run: |
+          set -euo pipefail
+          # This repository uses Git SHA-256 object IDs. actions/checkout runs
+          # `git init` with the default SHA-1 format, then fetch fails with
+          # "mismatched algorithms: client sha1; server sha256".
+          git init --object-format=sha256
+          git remote add origin "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          git fetch --depth=1 origin "${CHECKOUT_REF}"
+          git checkout --detach FETCH_HEAD
 
       - name: Install uv
         uses: astral-sh/setup-uv@v5

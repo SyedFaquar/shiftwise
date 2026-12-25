@@ -15,3 +15,6 @@ belong in `docs/adr/`.
   and the Streamlit app to later phases.
 - CI checkout now fetches `refs/pull/<n>/merge` on pull requests so the default
   token can retrieve the merge commit.
+- Replaced `actions/checkout@v4` with a SHA-256 `git init` / `git fetch` step.
+  The official checkout action initializes a SHA-1 repository, which cannot
+  fetch from this SHA-256 remote.
