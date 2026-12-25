@@ -22,20 +22,33 @@ no person names, SSNs, or bank details.
 
 ## Forbidden columns
 
-Do not deliver PII columns such as `name`, `First Name`, `ssn`,
-`email_address`, `phone`, `date_of_birth`, `address`, `bank_account`,
-`routing_number`, `iban`, `tax_id`, `passport`, or `drivers_license`.
-Column names are normalized before matching. Any PII column is a hard
-rejection: the payload is deleted from `landing/` and is not copied to
-`raw/` or `quarantine/`. Only a metadata `reason.json` is retained.
+Do not deliver PII columns such as `name`, `First Name`, `firstname`,
+`ssn`, `ssn1`, `email_address`, `e_mail`, `phone`, `phonenumber`,
+`date_of_birth`, `dateofbirth`, `middle_name`, `legal_name`, `address`,
+`bank_account`, `routing_number`, `iban`, `tax_id`, `passport`, or
+`drivers_license`. Column names are normalized before matching, including
+compact aliases and nested JSON keys. Any PII column is a hard rejection:
+the payload is deleted from `landing/` and is not copied to `raw/` or
+`quarantine/`. Only a metadata `reason.json` is retained.
 
 ## Schema change policy
 
-- New columns: accept the file and record a warning on the manifest.
+The contract is a strict column allowlist. Only the columns listed above
+may appear, including nested JSON keys.
+
+- Unknown or extra columns: reject the file. Write metadata-only
+  `reason.json` and a manifest record. Do not copy the payload to
+  `quarantine/`. Leave a non-PII original in `landing/`.
+- Nested objects or keys that are not in the contract: reject the file.
 - Removed required columns: quarantine the file.
 - Retyped columns: quarantine the file.
-- Forbidden PII columns: quarantine the file.
+- Forbidden PII columns: write metadata-only `reason.json`, delete the
+  payload from `landing/`, and do not copy it to `raw/` or `quarantine/`.
+- Unparseable files, unrecognized folders, or unsupported suffixes:
+  metadata-only rejection. Leave a non-PII original in `landing/`.
 - Zero data rows or malformed hashed IDs: quarantine the file.
 
-A later file with a new checksum for the same coverage key lands as `v2`,
-`v3`, and so on. The previous raw object stays in place.
+The coverage key is the full relative path below `landing/`, including
+subdirectories, stem, and extension. A later file with a new checksum for
+the same coverage key lands as `v2`, `v3`, and so on. The previous raw
+object stays in place.

@@ -26,15 +26,28 @@ events, then compute pay.
 
 ## Forbidden columns
 
-Do not deliver `name`, `first_name`, `last_name`, `full_name`, `employee_name`,
-`worker_name`, `ssn`, `social_security_number`, `email`, `phone`,
-`bank_account`, `routing_number`, `account_number`, or `iban`.
+Do not deliver `name`, `first_name`, `firstname`, `last_name`, `full_name`,
+`employee_name`, `worker_name`, `ssn`, `ssn1`, `social_security_number`,
+`email`, `e_mail`, `phone`, `phonenumber`, `bank_account`,
+`routing_number`, `account_number`, or `iban`. Nested JSON keys are
+checked with the same rules.
 
 ## Schema change policy
 
-- New columns: accept the file and record a warning on the manifest.
+The contract is a strict column allowlist. Only the columns listed above
+may appear, including nested JSON keys.
+
+- Unknown or extra columns: reject the file with metadata-only
+  `reason.json`. Do not copy the payload to `quarantine/`. Leave a
+  non-PII original in `landing/`.
+- Nested objects or keys that are not in the contract: reject the file.
 - Removed required columns: quarantine the file.
 - Retyped columns: quarantine the file.
-- Forbidden PII columns: quarantine the file.
-- Zero data rows, malformed hashed IDs, or broken net-pay math: quarantine the
-  file.
+- Forbidden PII columns: write metadata-only `reason.json`, delete the
+  payload from `landing/`, and do not copy it to `raw/` or `quarantine/`.
+- Unparseable files or unrecognized folders: metadata-only rejection.
+  Leave a non-PII original in `landing/`.
+- Zero data rows, malformed hashed IDs, or broken net-pay math: quarantine
+  the file.
+
+The coverage key is the full relative path below `landing/`.

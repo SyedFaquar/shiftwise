@@ -38,6 +38,8 @@ PII_TOKENS = {
     "given_name",
     "family_name",
     "maiden_name",
+    "middle_name",
+    "legal_name",
     "address",
     "street",
     "street_address",
@@ -60,6 +62,19 @@ PII_TOKENS = {
 }
 PII_EXACT = {"name"}
 PII_ALLOWLIST = {"email_opt_in", "ip_address"}
+PII_COMPACT_ALIASES = {
+    "firstname",
+    "lastname",
+    "fullname",
+    "middlename",
+    "legalname",
+    "phonenumber",
+    "emailaddress",
+    "socialsecuritynumber",
+    "dateofbirth",
+    "email",
+    "ssn",
+}
 _CAMEL_BOUNDARY = re.compile(r"([a-z0-9])([A-Z])")
 _CAMEL_ACRONYM = re.compile(r"([A-Z]+)([A-Z][a-z])")
 DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
@@ -87,12 +102,26 @@ def normalize_column_name(name: str) -> str:
     return collapsed.strip("_")
 
 
+def _compact_name(name: str) -> str:
+    return normalize_column_name(name).replace("_", "")
+
+
+def _compact_pii_tokens() -> set[str]:
+    tokens = {_compact_name(token) for token in PII_TOKENS}
+    tokens.update(PII_EXACT)
+    tokens.update(PII_COMPACT_ALIASES)
+    return tokens
+
+
 def pii_columns(columns: list[str]) -> list[str]:
     matched: list[str] = []
     single_tokens = {token for token in PII_TOKENS if "_" not in token}
+    compact_tokens = _compact_pii_tokens()
+    compact_allowlist = {_compact_name(token) for token in PII_ALLOWLIST}
     for column in columns:
         normalized = normalize_column_name(column)
-        if normalized in PII_ALLOWLIST:
+        compact = normalized.replace("_", "")
+        if normalized in PII_ALLOWLIST or compact in compact_allowlist:
             continue
         parts = set(normalized.split("_"))
         if normalized in PII_EXACT or normalized in PII_TOKENS or parts & single_tokens:
@@ -100,7 +129,38 @@ def pii_columns(columns: list[str]) -> list[str]:
             continue
         if any(token in normalized for token in PII_TOKENS if "_" in token):
             matched.append(column)
+            continue
+        if compact in compact_tokens:
+            matched.append(column)
+            continue
+        if any(
+            compact.startswith(token) and compact[len(token) :].isdigit()
+            for token in compact_tokens
+            if token
+        ):
+            matched.append(column)
     return matched
+
+
+def collect_keys(columns: list[str], rows: list[dict[str, Any]]) -> list[str]:
+    keys = list(columns)
+    seen = set(columns)
+
+    def walk(value: object) -> None:
+        if isinstance(value, dict):
+            for nested_key, nested_value in value.items():
+                name = str(nested_key)
+                if name not in seen:
+                    seen.add(name)
+                    keys.append(name)
+                walk(nested_value)
+        elif isinstance(value, list):
+            for item in value:
+                walk(item)
+
+    for row in rows:
+        walk(row)
+    return keys
 
 
 def _parse_date(value: object) -> date:
@@ -130,14 +190,17 @@ def _finite_number(value: object) -> float:
         return float(value)
     if isinstance(value, (list, dict, tuple, set)):
         raise ValueError("Expected a finite number")
-    number = float(value)
+    try:
+        number = float(value)
+    except OverflowError:
+        raise
     if not math.isfinite(number):
         raise ValueError("Expected a finite number")
     return number
 
 
 class ContractModel(BaseModel):
-    model_config = ConfigDict(extra="allow", str_strip_whitespace=True)
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
 
 class ClientHrExtractRow(ContractModel):
@@ -353,6 +416,8 @@ class ContractResult:
     warnings: list[str] = field(default_factory=list)
     failures: list[str] = field(default_factory=list)
     pii_columns: list[str] = field(default_factory=list)
+    extra_columns: list[str] = field(default_factory=list)
+    parsed: bool = True
 
 
 def detect_file_type(key: str) -> str | None:
@@ -368,12 +433,13 @@ def detect_file_type(key: str) -> str | None:
 
 
 def coverage_key(key: str, file_type: str) -> str:
-    parts = Path(key).parts
-    if file_type in parts:
-        index = parts.index(file_type)
-        relative = Path(*parts[index + 1 :]) if index + 1 < len(parts) else Path(parts[-1])
-        return relative.as_posix()
-    return Path(key).name
+    _ = file_type
+    normalized = key.replace("\\", "/").lstrip("/")
+    prefix = "landing/"
+    if normalized.startswith(prefix):
+        relative = normalized[len(prefix) :]
+        return relative or Path(normalized).name
+    return normalized
 
 
 def _looks_numeric(value: object) -> bool:
@@ -382,7 +448,10 @@ def _looks_numeric(value: object) -> bool:
     if isinstance(value, Decimal):
         return value.is_finite()
     if isinstance(value, int):
-        return True
+        try:
+            return math.isfinite(float(value))
+        except OverflowError:
+            return False
     if isinstance(value, float):
         return math.isfinite(value)
     if isinstance(value, str):
@@ -484,10 +553,57 @@ def read_tabular_bytes(file_name: str, data: bytes) -> tuple[list[str], list[dic
     raise ValueError(f"Unsupported landing file type: {file_name}")
 
 
+PARSE_ERRORS = (
+    ValueError,
+    TypeError,
+    AttributeError,
+    csv.Error,
+    json.JSONDecodeError,
+    UnicodeDecodeError,
+    OSError,
+    OverflowError,
+)
+
+
+def sniff_header_columns(file_name: str, data: bytes) -> list[str]:
+    text = None
+    for encoding in ("utf-8-sig", "latin-1"):
+        try:
+            text = data.decode(encoding)
+            break
+        except UnicodeDecodeError:
+            continue
+    if not text:
+        return []
+    first = next((line for line in text.splitlines() if line.strip()), "")
+    if not first:
+        return []
+    suffix = Path(file_name).suffix.lower()
+    if suffix in {".csv", ".txt", ""} or "," in first:
+        try:
+            return [column for column in next(csv.reader([first])) if column]
+        except csv.Error:
+            return [part.strip() for part in first.split(",") if part.strip()]
+    try:
+        payload = json.loads(text)
+    except (json.JSONDecodeError, OverflowError, ValueError):
+        return re.findall(r'"([^"]+)"\s*:', text[:4000])
+    if isinstance(payload, dict) and "rows" in payload:
+        payload = payload["rows"]
+    if isinstance(payload, dict):
+        return collect_keys(list(payload), [payload])
+    if isinstance(payload, list):
+        columns: list[str] = []
+        rows = [row for row in payload if isinstance(row, dict)]
+        return collect_keys(columns, rows)
+    return []
+
+
 def validate_rows(file_type: str, columns: list[str], rows: list[dict[str, Any]]) -> ContractResult:
     contract = CONTRACTS[file_type]
-    result = ContractResult(ok=True, file_type=file_type, row_count=len(rows))
-    forbidden = pii_columns(columns)
+    result = ContractResult(ok=True, file_type=file_type, row_count=len(rows), parsed=True)
+    all_keys = collect_keys(columns, rows)
+    forbidden = pii_columns(all_keys)
     result.pii_columns = forbidden
     if forbidden:
         result.failures.append(f"Forbidden PII columns present: {', '.join(forbidden)}")
@@ -496,13 +612,12 @@ def validate_rows(file_type: str, columns: list[str], rows: list[dict[str, Any]]
     if missing:
         result.failures.append(f"Missing required columns: {', '.join(missing)}")
 
-    extra = [
-        column
-        for column in columns
-        if column not in contract.required_columns and column not in forbidden
-    ]
+    extra = [column for column in all_keys if column not in contract.required_columns]
+    result.extra_columns = extra
     if extra:
-        result.warnings.append(f"Unexpected new columns accepted: {', '.join(extra)}")
+        result.failures.append(
+            "Unexpected columns rejected by strict allowlist: " + ", ".join(extra)
+        )
 
     if not rows:
         result.failures.append("File contains no data rows")
@@ -531,6 +646,9 @@ def validate_rows(file_type: str, columns: list[str], rows: list[dict[str, Any]]
     for index, row in enumerate(rows, start=1):
         try:
             contract.model.model_validate(row)
+        except OverflowError as exc:
+            result.parsed = False
+            result.failures.append(f"Row {index} is malformed: {exc}")
         except (ValidationError, TypeError, ValueError) as exc:
             message = exc.errors()[0]["msg"] if isinstance(exc, ValidationError) else str(exc)
             result.failures.append(f"Row {index} is malformed: {message}")
@@ -555,18 +673,16 @@ def validate_file(file_name: str, data: bytes, file_type: str | None = None) -> 
     resolved_type = file_type or detect_file_type(file_name)
     if resolved_type is None or resolved_type not in CONTRACTS:
         pii: list[str] = []
+        parsed = True
+        extra: list[str] = []
         try:
-            columns, _rows = read_tabular_bytes(file_name, data)
-            pii = pii_columns(columns)
-        except (
-            ValueError,
-            TypeError,
-            AttributeError,
-            csv.Error,
-            json.JSONDecodeError,
-            UnicodeDecodeError,
-        ):
-            pii = []
+            columns, rows = read_tabular_bytes(file_name, data)
+            keys = collect_keys(columns, rows)
+            pii = pii_columns(keys)
+            extra = keys
+        except PARSE_ERRORS:
+            parsed = False
+            pii = pii_columns(sniff_header_columns(file_name, data))
         failures = [f"Unknown landing file type for {file_name}"]
         if pii:
             failures.append(f"Forbidden PII columns present: {', '.join(pii)}")
@@ -576,21 +692,22 @@ def validate_file(file_name: str, data: bytes, file_type: str | None = None) -> 
             row_count=0,
             failures=failures,
             pii_columns=pii,
+            extra_columns=extra,
+            parsed=parsed,
         )
     try:
         columns, rows = read_tabular_bytes(file_name, data)
-    except (
-        ValueError,
-        TypeError,
-        AttributeError,
-        csv.Error,
-        json.JSONDecodeError,
-        UnicodeDecodeError,
-    ) as exc:
+    except PARSE_ERRORS as exc:
+        pii = pii_columns(sniff_header_columns(file_name, data))
+        failures = [f"Unable to parse {file_name}: {exc}"]
+        if pii:
+            failures.append(f"Forbidden PII columns present: {', '.join(pii)}")
         return ContractResult(
             ok=False,
             file_type=resolved_type,
             row_count=0,
-            failures=[f"Unable to parse {file_name}: {exc}"],
+            failures=failures,
+            pii_columns=pii,
+            parsed=False,
         )
     return validate_rows(resolved_type, columns, rows)

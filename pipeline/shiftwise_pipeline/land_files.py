@@ -56,8 +56,13 @@ def _reconcile_or_allocate(
     return version, dest, False
 
 
-def _metadata_only_rejection(file_type: str, pii_columns: list[str]) -> bool:
-    return file_type == "unknown" or bool(pii_columns)
+def _metadata_only_rejection(
+    file_type: str,
+    pii_columns: list[str],
+    parsed: bool,
+    extra_columns: list[str],
+) -> bool:
+    return file_type == "unknown" or not parsed or bool(pii_columns) or bool(extra_columns)
 
 
 def land_files(
@@ -80,10 +85,15 @@ def land_files(
             data,
             None if file_type == "unknown" else file_type,
         )
-        metadata_only = _metadata_only_rejection(file_type, contract.pii_columns)
+        metadata_only = _metadata_only_rejection(
+            file_type,
+            contract.pii_columns,
+            contract.parsed,
+            contract.extra_columns,
+        )
         latest = latest_record(records, file_type, coverage)
 
-        if not metadata_only and latest and latest.get("checksum") == checksum:
+        if not contract.pii_columns and latest and latest.get("checksum") == checksum:
             results.append(
                 {
                     "file_name": file_name,
@@ -154,7 +164,7 @@ def land_files(
             },
         )
         records.append(record)
-        if metadata_only:
+        if contract.pii_columns:
             backend.delete(key)
         results.append(record)
 

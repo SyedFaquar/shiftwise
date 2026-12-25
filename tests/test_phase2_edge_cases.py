@@ -383,17 +383,23 @@ def test_corrected_files_land_as_v2_then_v3(tmp_path: Path) -> None:
     versions = [record["version"] for record in load_manifest(storage)]
     assert versions == ["v1", "v2", "v3"]
     assert storage.exists(
-        "raw/files/client_hr_extract/client_hr_extract_2024-01.csv/v3/client_hr_extract_2024-01.csv"
+        "raw/files/client_hr_extract/client_hr_extract/"
+        "client_hr_extract_2024-01.csv/v3/client_hr_extract_2024-01.csv"
     )
 
 
-def test_new_columns_warn_without_blocking_and_quarantine_does_not_block_siblings(
+def test_new_columns_are_rejected_and_quarantine_does_not_block_siblings(
     tmp_path: Path,
 ) -> None:
     storage = LocalStorage(tmp_path)
+    extra_key = "landing/client_hr_extract/client_hr_extract_2024-01.csv"
     storage.write_bytes(
-        "landing/client_hr_extract/client_hr_extract_2024-01.csv",
+        extra_key,
         (FIXTURES / "client_hr_extract_new_column.csv").read_bytes(),
+    )
+    storage.write_bytes(
+        "landing/client_hr_extract/client_hr_extract_ok.csv",
+        (FIXTURES / "client_hr_extract_good.csv").read_bytes(),
     )
     storage.write_bytes(
         "landing/client_hr_extract/client_hr_extract_bad.csv",
@@ -401,11 +407,17 @@ def test_new_columns_warn_without_blocking_and_quarantine_does_not_block_sibling
     )
     results = land_files(storage)
     statuses = {record["file_name"]: record["status"] for record in results}
-    assert statuses["client_hr_extract_2024-01.csv"] == "landed"
+    assert statuses["client_hr_extract_2024-01.csv"] == "quarantined"
+    assert statuses["client_hr_extract_ok.csv"] == "landed"
     assert statuses["client_hr_extract_bad.csv"] == "quarantined"
-    landed = next(record for record in results if record["status"] == "landed")
-    assert landed["warnings"]
-    assert len(load_manifest(storage)) == 2
+    assert storage.exists(extra_key)
+    extra = next(
+        record for record in results if record["file_name"] == "client_hr_extract_2024-01.csv"
+    )
+    assert not storage.exists(
+        f"quarantine/client_hr_extract/{extra['checksum']}/client_hr_extract_2024-01.csv"
+    )
+    assert len(load_manifest(storage)) == 3
 
 
 def test_quarantined_duplicate_checksum_does_not_rewrite_manifest(tmp_path: Path) -> None:

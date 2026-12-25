@@ -71,15 +71,16 @@ def test_forbidden_pii_column_fails() -> None:
     assert any("ssn" in failure for failure in result.failures)
 
 
-def test_new_column_is_accepted_with_warning() -> None:
+def test_new_column_is_rejected_by_strict_allowlist() -> None:
     result = validate_file(
         "landing/client_hr_extract/client_hr_extract_2024-01.csv",
         _read("client_hr_extract_new_column.csv"),
         "client_hr_extract",
     )
-    assert result.ok
-    assert any("Unexpected new columns accepted" in warning for warning in result.warnings)
-    assert any("home_store" in warning for warning in result.warnings)
+    assert not result.ok
+    assert "home_store" in result.extra_columns
+    assert any("strict allowlist" in failure for failure in result.failures)
+    assert any("home_store" in failure for failure in result.failures)
 
 
 def test_empty_file_fails() -> None:

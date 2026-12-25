@@ -134,6 +134,18 @@ def _next_bls_key(storage: StorageBackend, stamp: datetime, content_hash: str) -
         version += 1
 
 
+def _parse_extracted_at(value: object) -> datetime | None:
+    if not isinstance(value, str) or not value:
+        return None
+    try:
+        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if parsed.tzinfo is None:
+        return parsed.replace(tzinfo=UTC)
+    return parsed
+
+
 def _reconcile_bls_object(
     storage: StorageBackend,
     stamp: datetime,
@@ -141,6 +153,11 @@ def _reconcile_bls_object(
     encoded: bytes,
     latest: object,
 ) -> str | None:
+    latest_at = None
+    latest_key = None
+    if isinstance(latest, dict):
+        latest_at = _parse_extracted_at(latest.get("extracted_at"))
+        latest_key = latest.get("object_key")
     candidates = []
     if storage.exists(BLS_OBJECT_KEY):
         candidates.append(BLS_OBJECT_KEY)
@@ -148,6 +165,7 @@ def _reconcile_bls_object(
     candidates.extend(storage.list_keys(prefix))
     candidates.extend(storage.list_keys("raw/public/bls/"))
     seen: set[str] = set()
+    historical_matches: list[tuple[datetime, str]] = []
     for key in candidates:
         if key in seen or not storage.exists(key):
             continue
@@ -157,10 +175,22 @@ def _reconcile_bls_object(
         except (ValueError, UnicodeDecodeError):
             continue
         rows = payload.get("rows") if isinstance(payload, dict) else None
-        if isinstance(rows, list) and _content_hash(rows) == content_hash:
+        if not (isinstance(rows, list) and _content_hash(rows) == content_hash):
+            continue
+        candidate_at = _parse_extracted_at(
+            payload.get("extracted_at") if isinstance(payload, dict) else None
+        )
+        if latest_at is None:
+            historical_matches.append((candidate_at or datetime.min.replace(tzinfo=UTC), key))
+            continue
+        if candidate_at is not None and candidate_at > latest_at:
             return key
+        if latest_key and key == latest_key:
+            return key
+    if historical_matches:
+        historical_matches.sort()
+        return historical_matches[-1][1]
     _ = encoded
-    _ = latest
     return None
 
 

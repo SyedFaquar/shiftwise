@@ -26,7 +26,8 @@ def test_good_file_lands_and_writes_manifest(tmp_path: Path) -> None:
     assert results[0]["status"] == "landed"
     assert results[0]["version"] == "v1"
     raw_key = (
-        "raw/files/client_hr_extract/client_hr_extract_2024-01.csv/v1/client_hr_extract_2024-01.csv"
+        "raw/files/client_hr_extract/client_hr_extract/"
+        "client_hr_extract_2024-01.csv/v1/client_hr_extract_2024-01.csv"
     )
     assert storage.exists(raw_key)
     assert storage.read_bytes(raw_key) == storage.read_bytes(key)
@@ -51,7 +52,8 @@ def test_duplicate_checksum_is_skipped(tmp_path: Path) -> None:
     assert len(load_manifest(storage)) == 1
     raw_keys = storage.list_keys("raw/files/")
     assert raw_keys == [
-        "raw/files/client_hr_extract/client_hr_extract_2024-01.csv/v1/client_hr_extract_2024-01.csv"
+        "raw/files/client_hr_extract/client_hr_extract/"
+        "client_hr_extract_2024-01.csv/v1/client_hr_extract_2024-01.csv"
     ]
 
 
@@ -65,7 +67,7 @@ def test_corrected_file_lands_as_v2(tmp_path: Path) -> None:
     results = land_files(storage)
     assert results[0]["status"] == "landed"
     assert results[0]["version"] == "v2"
-    prefix = "raw/files/client_hr_extract/client_hr_extract_2024-01.csv"
+    prefix = "raw/files/client_hr_extract/client_hr_extract/client_hr_extract_2024-01.csv"
     assert storage.exists(f"{prefix}/v1/client_hr_extract_2024-01.csv")
     assert storage.exists(f"{prefix}/v2/client_hr_extract_2024-01.csv")
     versions = [record["version"] for record in load_manifest(storage)]
@@ -108,14 +110,20 @@ def test_retyped_and_pii_files_are_quarantined(tmp_path: Path) -> None:
     assert not storage.list_keys("raw/files/")
 
 
-def test_new_column_lands_with_warning(tmp_path: Path) -> None:
+def test_new_column_is_rejected_without_copying_payload(tmp_path: Path) -> None:
     storage = LocalStorage(tmp_path)
-    _drop(
-        storage,
-        "landing/client_hr_extract/client_hr_extract_2024-01.csv",
-        "client_hr_extract_new_column.csv",
-    )
+    key = "landing/client_hr_extract/client_hr_extract_2024-01.csv"
+    _drop(storage, key, "client_hr_extract_new_column.csv")
     results = land_files(storage)
-    assert results[0]["status"] == "landed"
-    assert results[0]["warnings"]
-    assert any("home_store" in warning for warning in results[0]["warnings"])
+    checksum = results[0]["checksum"]
+    assert results[0]["status"] == "quarantined"
+    assert storage.exists(key)
+    assert not storage.list_keys("raw/files/")
+    assert not storage.exists(
+        f"quarantine/client_hr_extract/{checksum}/client_hr_extract_2024-01.csv"
+    )
+    reason = json.loads(
+        storage.read_bytes(f"quarantine/client_hr_extract/{checksum}/reason.json").decode("utf-8")
+    )
+    assert reason["payload_retained"] is False
+    assert any("home_store" in failure for failure in reason["failures"])

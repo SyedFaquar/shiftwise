@@ -21,7 +21,7 @@ GitHub Secrets.
 | --- | --- |
 | `landing/` | Inbound client files before contract checks |
 | `raw/` | Append-only accepted extracts |
-| `quarantine/` | Contract failures plus `reason.json` |
+| `quarantine/` | Parseable contract-failure payloads plus metadata `reason.json` |
 | `exports/` | Later-phase mart and report files |
 | `state/` | `watermarks.json` and the landing manifest |
 

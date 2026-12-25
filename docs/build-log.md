@@ -53,3 +53,8 @@ belong in `docs/adr/`.
 - Fixed pre-merge review findings: PII hard-reject and payload purge, late
   overlap rows, logical file versioning, recoverable landing, BLS sentinels
   and idempotency, partial R2 config errors, and stricter contract parsing.
+- Tightened landing after the latest review: delete from `landing/` only when
+  PII is detected, reject unknown columns under a strict allowlist, key
+  versions on the full path below `landing/`, catch Parquet `OSError` and
+  JSON `OverflowError`, and record a BLS `A -> B -> A` revert as a new
+  snapshot.

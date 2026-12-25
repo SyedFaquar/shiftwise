@@ -52,8 +52,10 @@ make simulate
 `make setup` runs `uv sync`. `make simulate` writes seeded operational JSONL to
 `simulator/output/`. `make extract` pulls operational tables and BLS JOLTS
 quits into local storage or Cloudflare R2. `make land` validates files in
-`landing/` and writes accepted objects to `raw/` or failed objects to
-`quarantine/`. Supabase loads use the `SUPABASE_DB_URL` GitHub secret
+`landing/` against a strict column allowlist and writes accepted objects to
+`raw/`. Parseable contract failures can copy to `quarantine/`. PII,
+unparseable, unknown-folder, and extra-column rejections keep only metadata
+`reason.json`. Supabase loads use the `SUPABASE_DB_URL` GitHub secret
 through the **Simulate and load Supabase** workflow. R2 access uses
 `R2_BUCKET`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, and either
 `R2_ACCOUNT_ID` or `R2_ENDPOINT_URL`. Never commit secrets.

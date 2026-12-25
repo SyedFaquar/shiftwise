@@ -276,8 +276,10 @@ def test_rereview_07_benign_columns_are_not_pii() -> None:
         payload,
         "client_hr_extract",
     )
-    assert result.ok
-    assert result.warnings
+    assert not result.ok
+    assert result.pii_columns == []
+    assert "email_opt_in" in result.extra_columns
+    assert "ip_address" in result.extra_columns
 
 
 def test_rereview_08_csv_and_json_do_not_create_endless_versions(tmp_path: Path) -> None:
@@ -306,7 +308,10 @@ def test_rereview_08_csv_and_json_do_not_create_endless_versions(tmp_path: Path)
         ).load_manifest(storage)
         if record["status"] == "landed"
     ]
-    assert versions == [("2024-01.csv", "v1"), ("2024-01.json", "v1")]
+    assert versions == [
+        ("client_hr_extract/2024-01.csv", "v1"),
+        ("client_hr_extract/2024-01.json", "v1"),
+    ]
 
 
 def test_rereview_09_schema_drift_raises(tmp_path: Path) -> None:

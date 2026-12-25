@@ -157,10 +157,14 @@ def test_finding_06_employer_subpaths_do_not_collide(tmp_path: Path) -> None:
     storage.write_bytes("landing/client_hr_extract/emp_b/2024-01.csv", payload_b)
     results = land_files(storage)
     versions = {(record["coverage_key"], record["version"]) for record in results}
-    assert ("emp_a/2024-01.csv", "v1") in versions
-    assert ("emp_b/2024-01.csv", "v1") in versions
-    assert storage.exists("raw/files/client_hr_extract/emp_a/2024-01.csv/v1/2024-01.csv")
-    assert storage.exists("raw/files/client_hr_extract/emp_b/2024-01.csv/v1/2024-01.csv")
+    assert ("client_hr_extract/emp_a/2024-01.csv", "v1") in versions
+    assert ("client_hr_extract/emp_b/2024-01.csv", "v1") in versions
+    assert storage.exists(
+        "raw/files/client_hr_extract/client_hr_extract/emp_a/2024-01.csv/v1/2024-01.csv"
+    )
+    assert storage.exists(
+        "raw/files/client_hr_extract/client_hr_extract/emp_b/2024-01.csv/v1/2024-01.csv"
+    )
 
 
 def test_finding_07_revert_lands_as_new_version(tmp_path: Path) -> None:
@@ -186,7 +190,8 @@ def test_finding_08_orphaned_raw_write_is_reconciled(tmp_path: Path) -> None:
     payload = _hr_csv(_hr_row())
     storage.write_bytes(key, payload)
     raw_key = (
-        "raw/files/client_hr_extract/client_hr_extract_2024-01.csv/v1/client_hr_extract_2024-01.csv"
+        "raw/files/client_hr_extract/client_hr_extract/"
+        "client_hr_extract_2024-01.csv/v1/client_hr_extract_2024-01.csv"
     )
     storage.write_bytes(raw_key, payload)
     results = land_files(storage)
