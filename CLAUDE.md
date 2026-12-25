@@ -35,6 +35,10 @@ the same rules.
    test, and a source.
 8. **Small PRs that pass CI.** Record real decisions in `docs/adr/` and incidents
    in `docs/build-log.md`.
+9. **Expand tests with every change.** Every phase and change must continuously
+   expand the test suite to cover edge cases: boundary values, empty inputs,
+   malformed data, watermark overlap and boundary conditions, missing files,
+   and network or failure retry modes. Do not leave those paths untested.
 
 ## Local commands
 

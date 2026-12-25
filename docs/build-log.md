@@ -45,3 +45,5 @@ belong in `docs/adr/`.
   States stay later-phase work.
 - Accepted ADR 0003: watermark overlap instead of log-based CDC. ADR 0002
   already records the operational source schema.
+- Expanded Phase 2 tests for watermark boundaries, empty inputs, malformed
+  files, retry exhaustion, and landing version edge cases.
