@@ -1,0 +1,83 @@
+# Fictional Shiftwise employer roster.
+# Product, worker, shift, transfer, and payroll records generated from this
+# config are synthetic. Public labor-market benchmarks used later are real.
+#
+# Simulation history window used by Phase 0 tests:
+#   2024-01-01 through 2025-12-31
+# The largest client launches mid-history so Phase 6 can run a waterfall.
+
+history_start: "2024-01-01"
+history_end: "2025-12-31"
+
+employers:
+  - employer_id: emp_northstar_mart
+    name: Northstar Mart
+    industry: retail
+    state: PA
+    headcount: 310
+    pay_frequency: biweekly
+    go_live_date: "2024-01-15"
+    is_largest_client: false
+
+  - employer_id: emp_red_lantern_kitchen
+    name: Red Lantern Kitchen
+    industry: restaurants
+    state: NV
+    headcount: 180
+    pay_frequency: weekly
+    go_live_date: "2024-02-01"
+    is_largest_client: false
+
+  - employer_id: emp_harbor_pine_retail
+    name: Harbor and Pine Retail
+    industry: retail
+    state: MD
+    headcount: 420
+    pay_frequency: biweekly
+    go_live_date: "2024-03-15"
+    is_largest_client: false
+
+  - employer_id: emp_summit_auto_care
+    name: Summit Auto Care
+    industry: auto_services
+    state: TX
+    headcount: 95
+    pay_frequency: biweekly
+    go_live_date: "2024-04-01"
+    is_largest_client: false
+
+  - employer_id: emp_lakeside_motor_service
+    name: Lakeside Motor Service
+    industry: auto_services
+    state: OH
+    headcount: 110
+    pay_frequency: weekly
+    go_live_date: "2024-05-01"
+    is_largest_client: false
+
+  - employer_id: emp_chesapeake_market
+    name: Chesapeake Market Co
+    industry: retail
+    state: MD
+    headcount: 260
+    pay_frequency: weekly
+    go_live_date: "2024-06-01"
+    is_largest_client: false
+
+  - employer_id: emp_silver_mesa_dining
+    name: Silver Mesa Dining
+    industry: restaurants
+    state: NV
+    headcount: 140
+    pay_frequency: biweekly
+    go_live_date: "2024-08-15"
+    is_largest_client: false
+
+  - employer_id: emp_atlas_shift_retail
+    name: Atlas Shift Retail
+    industry: retail
+    state: NV
+    headcount: 2400
+    pay_frequency: biweekly
+    go_live_date: "2025-01-15"
+    is_largest_client: true

@@ -1,0 +1,90 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+*.egg
+*.egg-info/
+.eggs/
+dist/
+build/
+pip-wheel-metadata/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+.coverage.*
+htmlcov/
+.tox/
+.nox/
+.hypothesis/
+
+# Virtual environments
+.venv/
+venv/
+ENV/
+env/
+
+# Secrets and local env
+.env
+.env.*
+!.env.example
+
+# uv / packaging
+.uv/
+
+# dbt
+transform/target/
+transform/dbt_packages/
+transform/logs/
+transform/dbt_modules/
+target/
+dbt_packages/
+dbt_modules/
+logs/
+
+# Terraform
+**/.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+!*.tfvars.example
+crash.log
+crash.*.log
+override.tf
+override.tf.json
+*_override.tf
+*_override.tf.json
+.terraformrc
+terraform.rc
+
+# DuckDB / MotherDuck local files
+*.duckdb
+*.duckdb.wal
+*.ddb
+data/
+
+# Simulator / pipeline local outputs
+simulator/output/
+pipeline/output/
+*.parquet
+*.jsonl.gz
+
+# Notebooks
+.ipynb_checkpoints/
+
+# macOS
+.DS_Store
+.AppleDouble
+.LSOverride
+
+# Editors
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+
+# OS
+Thumbs.db
