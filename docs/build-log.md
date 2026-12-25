@@ -50,3 +50,6 @@ belong in `docs/adr/`.
 - Audited tracked files for hardcoded credentials and found none. Hardened
   `.gitignore`, added gitleaks pre-commit and CI scans, and redacted runtime
   secrets from errors, manifests, and quarantine files.
+- Fixed pre-merge review findings: PII hard-reject and payload purge, late
+  overlap rows, logical file versioning, recoverable landing, BLS sentinels
+  and idempotency, partial R2 config errors, and stricter contract parsing.

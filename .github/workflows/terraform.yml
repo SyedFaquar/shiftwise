@@ -53,11 +53,12 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           TF_API_TOKEN: ${{ secrets.TF_API_TOKEN }}
+          TF_TOKEN_app_terraform_io: ${{ secrets.TF_API_TOKEN }}
           TF_CLOUD_ORGANIZATION: ${{ secrets.TF_CLOUD_ORGANIZATION }}
           TF_VAR_cloudflare_account_id: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
           set -euo pipefail
-          if [ -z "${CLOUDFLARE_API_TOKEN}" ] || [ -z "${TF_API_TOKEN}" ] || [ -z "${TF_CLOUD_ORGANIZATION}" ] || [ -z "${TF_VAR_cloudflare_account_id}" ]; then
+          if [ -z "${CLOUDFLARE_API_TOKEN}" ] || [ -z "${TF_TOKEN_app_terraform_io}" ] || [ -z "${TF_CLOUD_ORGANIZATION}" ] || [ -z "${TF_VAR_cloudflare_account_id}" ]; then
             echo "Cloudflare or HCP Terraform secrets are not configured; skipping terraform plan."
             exit 0
           fi

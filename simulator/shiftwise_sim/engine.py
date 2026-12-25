@@ -97,11 +97,19 @@ def _new_worker(
     )
 
 
-def _utc_midnight(day: date) -> str:
-    return datetime(day.year, day.month, day.day, tzinfo=UTC).isoformat()
+class WriteClock:
+    """Deterministic write-order timestamps, independent of business dates."""
+
+    def __init__(self, seed: int) -> None:
+        self._base = datetime(2026, 1, 1, tzinfo=UTC)
+        self._tick = seed % 1000
+
+    def stamp(self) -> str:
+        self._tick += 1
+        return (self._base + timedelta(seconds=self._tick)).isoformat()
 
 
-def _employer_row(employer: Employer) -> dict[str, Any]:
+def _employer_row(employer: Employer, updated_at: str) -> dict[str, Any]:
     return {
         "employer_id": employer.employer_id,
         "employer_name": employer.name,
@@ -111,12 +119,11 @@ def _employer_row(employer: Employer) -> dict[str, Any]:
         "pay_frequency": employer.pay_frequency,
         "go_live_date": employer.go_live_date.isoformat(),
         "is_largest_client": employer.is_largest_client,
-        "updated_at": _utc_midnight(employer.go_live_date),
+        "updated_at": updated_at,
     }
 
 
-def _worker_row(worker: WorkerSpell) -> dict[str, Any]:
-    stamp = worker.terminated_date or worker.hired_date
+def _worker_row(worker: WorkerSpell, updated_at: str) -> dict[str, Any]:
     return {
         "worker_id": worker.worker_id,
         "employer_id": worker.employer_id,
@@ -124,7 +131,7 @@ def _worker_row(worker: WorkerSpell) -> dict[str, Any]:
         "terminated_date": worker.terminated_date.isoformat() if worker.terminated_date else None,
         "hourly_wage_usd": worker.hourly_wage_usd,
         "state": worker.state,
-        "updated_at": _utc_midnight(stamp),
+        "updated_at": updated_at,
     }
 
 
@@ -132,12 +139,13 @@ def generate_operational_tables(
     config: SimulationConfig,
 ) -> tuple[dict[str, list[dict[str, Any]]], list[dict[str, Any]]]:
     rng = random.Random(config.seed)
+    clock = WriteClock(config.seed)
     tables: dict[str, list[dict[str, Any]]] = {name: [] for name in OPERATIONAL_TABLES}
     truth: list[dict[str, Any]] = []
 
     for employer in sorted(config.employers, key=lambda item: item.employer_id):
-        tables["employers"].append(_employer_row(employer))
-        _simulate_employer(rng, config, employer, tables, truth)
+        tables["employers"].append(_employer_row(employer, clock.stamp()))
+        _simulate_employer(rng, config, employer, tables, truth, clock)
 
     return tables, truth
 
@@ -148,6 +156,7 @@ def _simulate_employer(
     employer: Employer,
     tables: dict[str, list[dict[str, Any]]],
     truth: list[dict[str, Any]],
+    clock: WriteClock,
 ) -> None:
     start = max(config.history_start, employer.go_live_date)
     if start > config.history_end:
@@ -159,7 +168,7 @@ def _simulate_employer(
         worker = _new_worker(rng, employer, config.seed, next_sequence, start)
         next_sequence += 1
         workers.append(worker)
-        tables["workers"].append(_worker_row(worker))
+        tables["workers"].append(_worker_row(worker, clock.stamp()))
         truth.append(
             {
                 "worker_id": worker.worker_id,
@@ -195,7 +204,7 @@ def _simulate_employer(
                     "hours_worked": hours,
                     "hourly_wage_usd": wage,
                     "gross_pay_usd": gross,
-                    "updated_at": _utc_midnight(day),
+                    "updated_at": clock.stamp(),
                 }
             )
             period_gross[worker.worker_id] += gross
@@ -224,7 +233,7 @@ def _simulate_employer(
                             "amount_usd": amount,
                             "fee_usd": config.transfer_fee_usd,
                             "status": "settled",
-                            "updated_at": transfer_ts.isoformat(),
+                            "updated_at": clock.stamp(),
                         }
                     )
                     period_transfers[worker.worker_id] += amount
@@ -240,6 +249,7 @@ def _simulate_employer(
                 period_gross,
                 period_transfers,
                 tables,
+                clock,
             )
             period_start = day + timedelta(days=1)
             period_gross = defaultdict(float)
@@ -256,6 +266,7 @@ def _simulate_employer(
                 day,
                 next_sequence,
                 quit_rate,
+                clock,
             )
 
 
@@ -268,6 +279,7 @@ def _close_pay_period(
     period_gross: dict[str, float],
     period_transfers: dict[str, float],
     tables: dict[str, list[dict[str, Any]]],
+    clock: WriteClock,
 ) -> None:
     payroll_run_id = hashed_id(
         "pay", config.seed, employer.employer_id, period_start.isoformat(), period_end.isoformat()
@@ -279,7 +291,7 @@ def _close_pay_period(
             "period_start": period_start.isoformat(),
             "period_end": period_end.isoformat(),
             "pay_date": (period_end + timedelta(days=2)).isoformat(),
-            "updated_at": _utc_midnight(period_end + timedelta(days=2)),
+            "updated_at": clock.stamp(),
         }
     )
     worker_ids = sorted(set(period_gross) | set(period_transfers))
@@ -300,7 +312,7 @@ def _close_pay_period(
                 "gross_pay_usd": gross,
                 "transfer_deduction_usd": deduction,
                 "net_pay_usd": _round_money(gross - deduction),
-                "updated_at": _utc_midnight(period_end + timedelta(days=2)),
+                "updated_at": clock.stamp(),
             }
         )
 
@@ -315,6 +327,7 @@ def _apply_monthly_quits(
     day: date,
     next_sequence: int,
     quit_rate: float,
+    clock: WriteClock,
 ) -> int:
     active = [worker for worker in workers if worker.terminated_date is None]
     quit_count = int(round(len(active) * quit_rate))
@@ -330,7 +343,7 @@ def _apply_monthly_quits(
     for row in tables["workers"]:
         if row["worker_id"] in leaver_ids:
             row["terminated_date"] = termination_date.isoformat()
-            row["updated_at"] = _utc_midnight(termination_date)
+            row["updated_at"] = clock.stamp()
 
     hire_date = day + timedelta(days=1)
     if hire_date > config.history_end:
@@ -340,7 +353,7 @@ def _apply_monthly_quits(
         worker = _new_worker(rng, employer, config.seed, next_sequence, hire_date)
         next_sequence += 1
         workers.append(worker)
-        tables["workers"].append(_worker_row(worker))
+        tables["workers"].append(_worker_row(worker, clock.stamp()))
         truth.append(
             {
                 "worker_id": worker.worker_id,

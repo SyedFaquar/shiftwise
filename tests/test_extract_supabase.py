@@ -113,5 +113,5 @@ def test_overlap_extracts_when_new_rows_arrive(tmp_path: Path) -> None:
     )
     employers = next(item for item in second if item["table"] == "employers")
     assert employers["wrote_file"] is True
-    assert employers["row_count"] == 2
+    assert employers["row_count"] == 1
     assert load_watermarks(storage)["employers"] == later_stamp.isoformat()

@@ -21,6 +21,8 @@ class StorageBackend(Protocol):
 
     def copy(self, source_key: str, dest_key: str) -> None: ...
 
+    def delete(self, key: str) -> None: ...
+
 
 def sha256_bytes(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
@@ -69,6 +71,11 @@ class LocalStorage:
 
     def copy(self, source_key: str, dest_key: str) -> None:
         self.write_bytes(dest_key, self.read_bytes(source_key))
+
+    def delete(self, key: str) -> None:
+        path = self._path(key)
+        if path.is_file():
+            path.unlink()
 
 
 class R2Storage:
@@ -127,6 +134,9 @@ class R2Storage:
             CopySource={"Bucket": self.bucket, "Key": normalize_key(source_key)},
             Key=normalize_key(dest_key),
         )
+
+    def delete(self, key: str) -> None:
+        self.client.delete_object(Bucket=self.bucket, Key=normalize_key(key))
 
 
 def get_storage(config: PipelineConfig | None = None) -> StorageBackend:

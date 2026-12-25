@@ -10,7 +10,7 @@ from typing import Any
 from shiftwise_pipeline.contracts import coverage_key, detect_file_type, validate_file
 from shiftwise_pipeline.manifest import (
     append_manifest_record,
-    checksums_in_manifest,
+    latest_record,
     load_manifest,
     next_version,
 )
@@ -26,6 +26,36 @@ def _quarantine_prefix(file_type: str, checksum: str) -> str:
     return f"quarantine/{file_type}/{checksum}"
 
 
+def _write_reason(backend: StorageBackend, key: str, reason: dict[str, Any]) -> None:
+    assert_no_credentials(reason)
+    backend.write_bytes(
+        key,
+        json.dumps(reason, indent=2, sort_keys=True).encode("utf-8") + b"\n",
+    )
+
+
+def _reconcile_or_allocate(
+    backend: StorageBackend,
+    records: list[dict[str, Any]],
+    file_type: str,
+    coverage: str,
+    file_name: str,
+    checksum: str,
+    data: bytes,
+) -> tuple[str, str, bool]:
+    version = next_version(records, file_type, coverage)
+    dest = _raw_key(file_type, coverage, version, file_name)
+    while backend.exists(dest):
+        existing = backend.read_bytes(dest)
+        if sha256_bytes(existing) == checksum:
+            return version, dest, True
+        raw = version[1:]
+        version = f"v{int(raw) + 1}" if raw.isdigit() else "v1"
+        dest = _raw_key(file_type, coverage, version, file_name)
+    backend.write_bytes(dest, data)
+    return version, dest, False
+
+
 def land_files(
     storage: StorageBackend | None = None,
     received_at: datetime | None = None,
@@ -33,38 +63,37 @@ def land_files(
     backend = storage or get_storage()
     stamp = received_at or datetime.now(UTC)
     records = load_manifest(backend)
-    seen = checksums_in_manifest(records)
     results: list[dict[str, Any]] = []
 
     for key in iter_data_keys(backend.list_keys("landing/")):
         data = backend.read_bytes(key)
         checksum = sha256_bytes(data)
         file_name = Path(key).name
-        if checksum in seen:
+        file_type = detect_file_type(key) or "unknown"
+        coverage = coverage_key(key, file_type)
+        latest = latest_record(records, file_type, coverage)
+        if latest and latest.get("checksum") == checksum:
             results.append(
                 {
                     "file_name": file_name,
                     "checksum": checksum,
                     "status": "skipped_duplicate",
                     "source_key": key,
+                    "coverage_key": coverage,
                 }
             )
             continue
 
-        file_type = detect_file_type(key) or "unknown"
         contract = validate_file(
             key,
             data,
             None if file_type == "unknown" else file_type,
         )
-        coverage = coverage_key(key, file_type)
 
         if contract.ok:
-            version = next_version(records, file_type, coverage)
-            dest = _raw_key(file_type, coverage, version, file_name)
-            if backend.exists(dest):
-                raise RuntimeError(f"Refusing to overwrite append-only object {dest}")
-            backend.write_bytes(dest, data)
+            version, dest, reconciled = _reconcile_or_allocate(
+                backend, records, file_type, coverage, file_name, checksum, data
+            )
             record = append_manifest_record(
                 backend,
                 {
@@ -78,29 +107,33 @@ def land_files(
                     "source_key": key,
                     "raw_key": dest,
                     "warnings": contract.warnings,
+                    "reconciled": reconciled,
                 },
             )
             records.append(record)
-            seen.add(checksum)
             results.append(record)
             continue
 
         prefix = _quarantine_prefix(file_type, checksum)
-        quarantined_key = f"{prefix}/{file_name}"
         reason_key = f"{prefix}/reason.json"
-        backend.write_bytes(quarantined_key, data)
+        pii_rejected = bool(contract.pii_columns)
         reason = {
             "file_name": file_name,
             "checksum": checksum,
             "file_type": file_type,
+            "received_at": stamp.isoformat(),
             "failures": contract.failures,
             "warnings": contract.warnings,
+            "pii_columns": contract.pii_columns,
+            "payload_retained": not pii_rejected,
         }
-        assert_no_credentials(reason)
-        backend.write_bytes(
-            reason_key,
-            json.dumps(reason, indent=2, sort_keys=True).encode("utf-8") + b"\n",
-        )
+        quarantined_key = None
+        if pii_rejected:
+            backend.delete(key)
+        else:
+            quarantined_key = f"{prefix}/{file_name}"
+            backend.write_bytes(quarantined_key, data)
+        _write_reason(backend, reason_key, reason)
         record = append_manifest_record(
             backend,
             {
@@ -115,10 +148,10 @@ def land_files(
                 "quarantine_key": quarantined_key,
                 "reason": contract.failures,
                 "warnings": contract.warnings,
+                "pii_columns": contract.pii_columns,
             },
         )
         records.append(record)
-        seen.add(checksum)
         results.append(record)
 
     return results

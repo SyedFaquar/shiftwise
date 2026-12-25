@@ -22,10 +22,12 @@ no person names, SSNs, or bank details.
 
 ## Forbidden columns
 
-Do not deliver `name`, `first_name`, `last_name`, `full_name`, `employee_name`,
-`worker_name`, `ssn`, `social_security_number`, `email`, `phone`,
-`bank_account`, `routing_number`, `account_number`, or `iban`. Fake PII is
-still PII and is quarantined.
+Do not deliver PII columns such as `name`, `First Name`, `ssn`,
+`email_address`, `phone`, `date_of_birth`, `address`, `bank_account`,
+`routing_number`, `iban`, `tax_id`, `passport`, or `drivers_license`.
+Column names are normalized before matching. Any PII column is a hard
+rejection: the payload is deleted from `landing/` and is not copied to
+`raw/` or `quarantine/`. Only a metadata `reason.json` is retained.
 
 ## Schema change policy
 

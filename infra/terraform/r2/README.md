@@ -7,7 +7,8 @@ Terraform for the Cloudflare R2 bucket used by Phase 2 extract and landing.
 State lives in HCP Terraform workspace `shiftwise-r2`. Set:
 
 - `TF_CLOUD_ORGANIZATION` — HCP Terraform organization
-- `TF_API_TOKEN` — HCP Terraform API token
+- `TF_API_TOKEN` — HCP Terraform API token stored as a GitHub Secret
+- `TF_TOKEN_app_terraform_io` — Terraform CLI auth variable; CI maps `TF_API_TOKEN` onto this name
 - `CLOUDFLARE_API_TOKEN` — Cloudflare API token with R2 write access
 - `TF_VAR_cloudflare_account_id` — Cloudflare account ID
 

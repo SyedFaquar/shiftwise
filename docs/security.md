@@ -23,10 +23,18 @@ Shiftwise keeps credentials out of git, logs, manifests, and quarantine files.
 | Secret | Source |
 | --- | --- |
 | `SUPABASE_DB_URL` / `SUPABASE_RO_DB_URL` | Environment or GitHub Secrets |
-| `R2_ACCESS_KEY_ID` / `R2_SECRET_ACCESS_KEY` / `R2_ACCOUNT_ID` | Environment or GitHub Secrets |
+| `R2_BUCKET` / `R2_ACCESS_KEY_ID` / `R2_SECRET_ACCESS_KEY` / `R2_ACCOUNT_ID` / `R2_ENDPOINT_URL` | Environment or GitHub Secrets |
 | `CLOUDFLARE_API_TOKEN` / `CLOUDFLARE_ACCOUNT_ID` | Environment or GitHub Secrets |
-| `TF_API_TOKEN` / `TF_CLOUD_ORGANIZATION` | Environment or GitHub Secrets |
+| `TF_API_TOKEN` / `TF_TOKEN_app_terraform_io` / `TF_CLOUD_ORGANIZATION` | Environment or GitHub Secrets |
 | `BLS_API_KEY` | Optional environment or GitHub Secrets |
 
-Local extract and land runs can use the filesystem backend when R2 variables
-are unset. That path needs no cloud credentials.
+Local extract and land runs can use the filesystem backend when no R2 variables
+are set. If any R2 variable is set, every required R2 variable must be present;
+partial R2 configuration raises an error and does not fall back to local disk.
+
+## PII rejection
+
+If a landing file contains a PII column, the pipeline writes only a metadata
+`reason.json` record: filename, checksum, timestamp, and matched column names.
+The original payload is deleted from `landing/` and is never copied to `raw/`
+or `quarantine/`.

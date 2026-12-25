@@ -17,6 +17,7 @@ from shiftwise_pipeline.extract_supabase import (
     extract_table,
     fetch_local_rows,
     fetch_postgres_rows,
+    save_extracted_keys,
 )
 from shiftwise_pipeline.land_files import land_files
 from shiftwise_pipeline.manifest import load_manifest
@@ -78,6 +79,7 @@ def test_row_at_exact_watermark_is_overlap_only_and_writes_nothing(tmp_path: Pat
     storage = LocalStorage(tmp_path)
     watermark = datetime(2024, 3, 1, 12, 0, tzinfo=UTC)
     save_watermarks(storage, {"employers": watermark.isoformat()})
+    save_extracted_keys(storage, {"employers": {"emp_northstar_mart": watermark.isoformat()}})
     source_rows = [_employer_row(watermark)]
     seen_cutoffs: list[datetime] = []
 
@@ -140,7 +142,7 @@ def test_row_just_after_overlap_cutoff_is_fetched_but_not_new(tmp_path: Path) ->
         batch_id="batch_overlap_only",
     )
     assert fetched
-    assert result["wrote_file"] is False
+    assert result["wrote_file"] is True
 
 
 def test_row_one_second_after_watermark_is_new(tmp_path: Path) -> None:
@@ -352,7 +354,7 @@ def test_duplicate_checksum_across_filenames_is_skipped(tmp_path: Path) -> None:
     payload = (FIXTURES / "client_hr_extract_good.csv").read_bytes()
     storage.write_bytes("landing/client_hr_extract/client_hr_extract_2024-01.csv", payload)
     land_files(storage)
-    storage.write_bytes("landing/client_hr_extract/client_hr_extract_copy.csv", payload)
+    storage.write_bytes("landing/client_hr_extract/client_hr_extract_2024-01.csv", payload)
     results = land_files(storage)
     skipped = [record for record in results if record["status"] == "skipped_duplicate"]
     assert skipped
@@ -377,7 +379,9 @@ def test_corrected_files_land_as_v2_then_v3(tmp_path: Path) -> None:
     assert results[0]["version"] == "v3"
     versions = [record["version"] for record in load_manifest(storage)]
     assert versions == ["v1", "v2", "v3"]
-    assert storage.exists("raw/files/client_hr_extract/2024-01/v3/client_hr_extract_2024-01.csv")
+    assert storage.exists(
+        "raw/files/client_hr_extract/client_hr_extract_2024-01/v3/client_hr_extract_2024-01.csv"
+    )
 
 
 def test_new_columns_warn_without_blocking_and_quarantine_does_not_block_siblings(

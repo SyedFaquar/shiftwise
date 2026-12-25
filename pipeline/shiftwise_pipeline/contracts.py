@@ -5,30 +5,63 @@ from __future__ import annotations
 import csv
 import io
 import json
+import math
 import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import date, datetime
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
-FORBIDDEN_PII_COLUMNS = {
-    "name",
+PII_TOKENS = {
+    "ssn",
+    "social_security",
+    "social_security_number",
+    "email",
+    "email_address",
     "first_name",
     "last_name",
     "full_name",
     "employee_name",
     "worker_name",
-    "ssn",
-    "social_security_number",
-    "email",
     "phone",
+    "mobile",
+    "mobile_phone",
+    "dob",
+    "date_of_birth",
+    "birth_date",
+    "address",
+    "street",
+    "street_address",
+    "zip",
+    "zip_code",
+    "postal",
+    "postal_code",
     "bank_account",
+    "routing",
     "routing_number",
     "account_number",
     "iban",
+    "tax_id",
+    "ein",
+    "tin",
+    "passport",
+    "drivers_license",
+    "driver_license",
+    "drivers_licence",
+}
+PII_EXACT = {"name"}
+DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+TIMESTAMP_RE = re.compile(
+    r"^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})?$"
+)
+GRAIN_KEYS = {
+    "client_hr_extract": ("worker_id",),
+    "settlement": ("transfer_id",),
+    "payroll_deductions": ("payroll_line_id",),
 }
 
 WORKER_ID_RE = re.compile(r"^wrk_[0-9a-f]{24}$")
@@ -39,22 +72,54 @@ PAYROLL_RUN_ID_RE = re.compile(r"^pay_[0-9a-f]{24}$")
 PAYROLL_LINE_ID_RE = re.compile(r"^pln_[0-9a-f]{24}$")
 
 
+def normalize_column_name(name: str) -> str:
+    collapsed = re.sub(r"[^a-z0-9]+", "_", name.strip().lower())
+    return collapsed.strip("_")
+
+
+def pii_columns(columns: list[str]) -> list[str]:
+    matched: list[str] = []
+    single_tokens = {token for token in PII_TOKENS if "_" not in token}
+    for column in columns:
+        normalized = normalize_column_name(column)
+        parts = set(normalized.split("_"))
+        if normalized in PII_EXACT or normalized in PII_TOKENS or parts & single_tokens:
+            matched.append(column)
+            continue
+        if any(token in normalized for token in PII_TOKENS if "_" in token):
+            matched.append(column)
+    return matched
+
+
 def _parse_date(value: object) -> date:
     if isinstance(value, date) and not isinstance(value, datetime):
         return value
     if isinstance(value, datetime):
         return value.date()
-    if isinstance(value, str):
-        return date.fromisoformat(value[:10])
+    if isinstance(value, str) and DATE_RE.fullmatch(value):
+        return date.fromisoformat(value)
     raise ValueError(f"Expected ISO date, got {value!r}")
 
 
 def _parse_datetime(value: object) -> datetime:
     if isinstance(value, datetime):
         return value
-    if isinstance(value, str):
+    if isinstance(value, str) and TIMESTAMP_RE.fullmatch(value):
         return datetime.fromisoformat(value.replace("Z", "+00:00"))
     raise ValueError(f"Expected ISO timestamp, got {value!r}")
+
+
+def _finite_number(value: object) -> float:
+    if isinstance(value, bool) or value in (None, ""):
+        raise ValueError("Expected a finite number")
+    if isinstance(value, Decimal):
+        if not value.is_finite():
+            raise ValueError("Expected a finite number")
+        return float(value)
+    number = float(value)
+    if not math.isfinite(number):
+        raise ValueError("Expected a finite number")
+    return number
 
 
 class ContractModel(BaseModel):
@@ -67,6 +132,12 @@ class ClientHrExtractRow(ContractModel):
     hired_date: date
     terminated_date: date | None = None
     hourly_wage_usd: float = Field(gt=0)
+
+    @field_validator("hourly_wage_usd", mode="before")
+    @classmethod
+    def _wage(cls, value: object) -> float:
+        return _finite_number(value)
+
     state: str = Field(min_length=2, max_length=2)
 
     @field_validator("employer_id")
@@ -98,6 +169,12 @@ class SettlementRow(ContractModel):
     transfer_ts: datetime
     amount_usd: float = Field(gt=0)
     fee_usd: float = Field(ge=0)
+
+    @field_validator("amount_usd", "fee_usd", mode="before")
+    @classmethod
+    def _money(cls, value: object) -> float:
+        return _finite_number(value)
+
     status: str
 
     @field_validator("transfer_id")
@@ -142,6 +219,11 @@ class PayrollDeductionRow(ContractModel):
     gross_pay_usd: float = Field(ge=0)
     transfer_deduction_usd: float = Field(ge=0)
     net_pay_usd: float
+
+    @field_validator("gross_pay_usd", "transfer_deduction_usd", "net_pay_usd", mode="before")
+    @classmethod
+    def _money(cls, value: object) -> float:
+        return _finite_number(value)
 
     @field_validator("payroll_line_id")
     @classmethod
@@ -256,6 +338,7 @@ class ContractResult:
     row_count: int
     warnings: list[str] = field(default_factory=list)
     failures: list[str] = field(default_factory=list)
+    pii_columns: list[str] = field(default_factory=list)
 
 
 def detect_file_type(key: str) -> str | None:
@@ -271,6 +354,11 @@ def detect_file_type(key: str) -> str | None:
 
 
 def coverage_key(key: str, file_type: str) -> str:
+    parts = Path(key).parts
+    if file_type in parts:
+        index = parts.index(file_type)
+        relative = Path(*parts[index + 1 :]) if index + 1 < len(parts) else Path(parts[-1])
+        return relative.with_suffix("").as_posix()
     stem = Path(key).stem
     prefix = f"{file_type}_"
     if stem.startswith(prefix):
@@ -281,14 +369,18 @@ def coverage_key(key: str, file_type: str) -> str:
 def _looks_numeric(value: object) -> bool:
     if isinstance(value, bool) or value in (None, ""):
         return False
-    if isinstance(value, (int, float)):
+    if isinstance(value, Decimal):
+        return value.is_finite()
+    if isinstance(value, int):
         return True
+    if isinstance(value, float):
+        return math.isfinite(value)
     if isinstance(value, str):
         try:
-            float(value)
-        except ValueError:
+            number = Decimal(value)
+        except (InvalidOperation, ValueError):
             return False
-        return True
+        return number.is_finite()
     return False
 
 
@@ -345,6 +437,8 @@ def read_tabular_bytes(file_name: str, data: bytes) -> tuple[list[str], list[dic
             if not line.strip():
                 continue
             row = json.loads(line)
+            if not isinstance(row, dict):
+                raise ValueError("JSONL landing files must contain objects")
             rows.append(row)
             for key in row:
                 if key not in seen:
@@ -360,6 +454,8 @@ def read_tabular_bytes(file_name: str, data: bytes) -> tuple[list[str], list[dic
         columns = []
         seen = set()
         for row in payload:
+            if not isinstance(row, dict):
+                raise ValueError("JSON landing files must be a list of objects")
             for key in row:
                 if key not in seen:
                     seen.add(key)
@@ -377,9 +473,8 @@ def read_tabular_bytes(file_name: str, data: bytes) -> tuple[list[str], list[dic
 def validate_rows(file_type: str, columns: list[str], rows: list[dict[str, Any]]) -> ContractResult:
     contract = CONTRACTS[file_type]
     result = ContractResult(ok=True, file_type=file_type, row_count=len(rows))
-    lowered = {column.lower(): column for column in columns}
-
-    forbidden = sorted(column for column in columns if column.lower() in FORBIDDEN_PII_COLUMNS)
+    forbidden = pii_columns(columns)
+    result.pii_columns = forbidden
     if forbidden:
         result.failures.append(f"Forbidden PII columns present: {', '.join(forbidden)}")
 
@@ -390,13 +485,22 @@ def validate_rows(file_type: str, columns: list[str], rows: list[dict[str, Any]]
     extra = [
         column
         for column in columns
-        if column not in contract.required_columns and column.lower() not in FORBIDDEN_PII_COLUMNS
+        if column not in contract.required_columns and column not in forbidden
     ]
     if extra:
         result.warnings.append(f"Unexpected new columns accepted: {', '.join(extra)}")
 
     if not rows:
         result.failures.append("File contains no data rows")
+
+    grain = GRAIN_KEYS[file_type]
+    seen_keys: set[tuple[object, ...]] = set()
+    for row in rows:
+        key = tuple(row.get(column) for column in grain)
+        if key in seen_keys:
+            result.failures.append(f"Duplicate grain key {grain}: {key}")
+            break
+        seen_keys.add(key)
 
     if not missing:
         for column, expected in contract.column_types.items():
@@ -422,7 +526,6 @@ def validate_rows(file_type: str, columns: list[str], rows: list[dict[str, Any]]
                     f"Row {index} net_pay_usd does not equal gross_pay_usd - transfer_deduction_usd"
                 )
 
-    _ = lowered
     result.ok = not result.failures
     return result
 
@@ -438,7 +541,7 @@ def validate_file(file_name: str, data: bytes, file_type: str | None = None) -> 
         )
     try:
         columns, rows = read_tabular_bytes(file_name, data)
-    except (ValueError, json.JSONDecodeError, UnicodeDecodeError) as exc:
+    except (ValueError, TypeError, AttributeError, json.JSONDecodeError, UnicodeDecodeError) as exc:
         return ContractResult(
             ok=False,
             file_type=resolved_type,

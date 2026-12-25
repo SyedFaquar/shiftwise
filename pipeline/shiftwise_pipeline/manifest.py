@@ -22,8 +22,32 @@ def load_manifest(storage: StorageBackend) -> list[dict[str, Any]]:
     return records
 
 
-def checksums_in_manifest(records: list[dict[str, Any]]) -> set[str]:
-    return {str(record["checksum"]) for record in records if record.get("checksum")}
+def latest_landed_record(
+    records: list[dict[str, Any]],
+    file_type: str,
+    coverage: str,
+) -> dict[str, Any] | None:
+    latest = None
+    for record in records:
+        if record.get("file_type") != file_type or record.get("coverage_key") != coverage:
+            continue
+        if record.get("status") != "landed":
+            continue
+        latest = record
+    return latest
+
+
+def latest_record(
+    records: list[dict[str, Any]],
+    file_type: str,
+    coverage: str,
+) -> dict[str, Any] | None:
+    latest = None
+    for record in records:
+        if record.get("file_type") != file_type or record.get("coverage_key") != coverage:
+            continue
+        latest = record
+    return latest
 
 
 def next_version(
