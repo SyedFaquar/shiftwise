@@ -29,8 +29,8 @@ the same rules.
 4. **Raw in R2 is append-only.** Never edit a landed object. Fixes happen in dbt.
 5. **Zero PII anywhere.** Use hashed IDs only. Do not store names, SSNs, or bank
    details, including fake values.
-6. **Secrets stay out of git.** Use GitHub Secrets or a local `.env`. Never put
-   credentials in the repo or in notebooks.
+6. **Secrets stay out of git.** Use GitHub Secrets. Never put credentials in the
+   repo or in notebooks.
 7. **Every app number traces back.** A displayed metric must resolve to a mart, a
    test, and a source.
 8. **Small PRs that pass CI.** Record real decisions in `docs/adr/` and incidents
@@ -39,13 +39,14 @@ the same rules.
 ## Local commands
 
 ```bash
-make setup   # uv sync
-make lint    # ruff check, ruff format --check, sqlfluff when .sql files exist
-make test    # pytest
+make setup     # uv sync
+make lint      # ruff check, ruff format --check, sqlfluff when .sql files exist
+make test      # pytest
+make simulate  # seeded product-data generation
 ```
 
-Future-phase targets (`simulate`, `extract`, `land`, `load`, `build`, `export`,
-`app`) print the phase that implements them until that work lands.
+Future-phase targets (`extract`, `land`, `load`, `build`, `export`, `app`)
+print the phase that implements them until that work lands.
 
 ## AI commands
 

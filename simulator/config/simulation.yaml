@@ -1,0 +1,6 @@
+# Seeded simulator settings. Re-runs with this seed overwrite local output
+# with identical checksums.
+seed: 20240101
+transfer_fee_usd: 2.99
+max_advance_ratio: 0.50
+output_dir: simulator/output

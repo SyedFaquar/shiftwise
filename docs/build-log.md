@@ -18,3 +18,17 @@ belong in `docs/adr/`.
 - Replaced `actions/checkout@v4` with a SHA-256 `git init` / `git fetch` step.
   The official checkout action initializes a SHA-1 repository, which cannot
   fetch from this SHA-256 remote.
+
+## 2026-12-25 — Phase 1: Simulated product source
+
+- Added the Supabase operational schema and data contract for employers,
+  workers, shifts, transfers, payroll runs, and payroll lines.
+- Implemented a seeded simulator calibrated with BLS industry quit rates and
+  state minimum wages.
+- Kept hidden engagement scores out of operational tables.
+- Planted extract defects and wrote `defects_manifest.jsonl` as the answer key.
+- `make simulate` writes local JSONL and optionally upserts clean tables when
+  `SUPABASE_DB_URL` is set. R2 landing stays in Phase 2.
+- Supabase credentials now come from the `SUPABASE_DB_URL` GitHub secret.
+  `.env.example` was removed. The load workflow is manual
+  (`Simulate and load Supabase`).
