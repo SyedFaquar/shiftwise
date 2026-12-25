@@ -13,6 +13,7 @@ import pytest
 from shiftwise_pipeline.contracts import validate_file
 from shiftwise_pipeline.extract_bls import BLS_OBJECT_KEY, extract_bls, fetch_bls_payload
 from shiftwise_pipeline.extract_supabase import (
+    _row_fingerprint,
     extract_supabase,
     extract_table,
     fetch_local_rows,
@@ -79,8 +80,10 @@ def test_row_at_exact_watermark_is_overlap_only_and_writes_nothing(tmp_path: Pat
     storage = LocalStorage(tmp_path)
     watermark = datetime(2024, 3, 1, 12, 0, tzinfo=UTC)
     save_watermarks(storage, {"employers": watermark.isoformat()})
-    save_extracted_keys(storage, {"employers": {"emp_northstar_mart": watermark.isoformat()}})
     source_rows = [_employer_row(watermark)]
+    save_extracted_keys(
+        storage, {"employers": {"emp_northstar_mart": _row_fingerprint(source_rows[0])}}
+    )
     seen_cutoffs: list[datetime] = []
 
     def fetch_rows(table_name: str, cutoff: datetime) -> list[dict[str, Any]]:
@@ -380,7 +383,7 @@ def test_corrected_files_land_as_v2_then_v3(tmp_path: Path) -> None:
     versions = [record["version"] for record in load_manifest(storage)]
     assert versions == ["v1", "v2", "v3"]
     assert storage.exists(
-        "raw/files/client_hr_extract/client_hr_extract_2024-01/v3/client_hr_extract_2024-01.csv"
+        "raw/files/client_hr_extract/client_hr_extract_2024-01.csv/v3/client_hr_extract_2024-01.csv"
     )
 
 

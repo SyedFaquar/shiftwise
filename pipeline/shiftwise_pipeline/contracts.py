@@ -33,6 +33,11 @@ PII_TOKENS = {
     "dob",
     "date_of_birth",
     "birth_date",
+    "birthdate",
+    "surname",
+    "given_name",
+    "family_name",
+    "maiden_name",
     "address",
     "street",
     "street_address",
@@ -54,6 +59,9 @@ PII_TOKENS = {
     "drivers_licence",
 }
 PII_EXACT = {"name"}
+PII_ALLOWLIST = {"email_opt_in", "ip_address"}
+_CAMEL_BOUNDARY = re.compile(r"([a-z0-9])([A-Z])")
+_CAMEL_ACRONYM = re.compile(r"([A-Z]+)([A-Z][a-z])")
 DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 TIMESTAMP_RE = re.compile(
     r"^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})?$"
@@ -73,7 +81,9 @@ PAYROLL_LINE_ID_RE = re.compile(r"^pln_[0-9a-f]{24}$")
 
 
 def normalize_column_name(name: str) -> str:
-    collapsed = re.sub(r"[^a-z0-9]+", "_", name.strip().lower())
+    split = _CAMEL_ACRONYM.sub(r"\1_\2", name.strip())
+    split = _CAMEL_BOUNDARY.sub(r"\1_\2", split)
+    collapsed = re.sub(r"[^a-z0-9]+", "_", split.lower())
     return collapsed.strip("_")
 
 
@@ -82,6 +92,8 @@ def pii_columns(columns: list[str]) -> list[str]:
     single_tokens = {token for token in PII_TOKENS if "_" not in token}
     for column in columns:
         normalized = normalize_column_name(column)
+        if normalized in PII_ALLOWLIST:
+            continue
         parts = set(normalized.split("_"))
         if normalized in PII_EXACT or normalized in PII_TOKENS or parts & single_tokens:
             matched.append(column)
@@ -116,6 +128,8 @@ def _finite_number(value: object) -> float:
         if not value.is_finite():
             raise ValueError("Expected a finite number")
         return float(value)
+    if isinstance(value, (list, dict, tuple, set)):
+        raise ValueError("Expected a finite number")
     number = float(value)
     if not math.isfinite(number):
         raise ValueError("Expected a finite number")
@@ -358,12 +372,8 @@ def coverage_key(key: str, file_type: str) -> str:
     if file_type in parts:
         index = parts.index(file_type)
         relative = Path(*parts[index + 1 :]) if index + 1 < len(parts) else Path(parts[-1])
-        return relative.with_suffix("").as_posix()
-    stem = Path(key).stem
-    prefix = f"{file_type}_"
-    if stem.startswith(prefix):
-        return stem[len(prefix) :]
-    return stem
+        return relative.as_posix()
+    return Path(key).name
 
 
 def _looks_numeric(value: object) -> bool:
@@ -423,11 +433,15 @@ def read_tabular_bytes(file_name: str, data: bytes) -> tuple[list[str], list[dic
     suffix = Path(file_name).suffix.lower()
     if suffix == ".csv":
         text = data.decode("utf-8-sig")
-        reader = csv.DictReader(io.StringIO(text))
-        columns = list(reader.fieldnames or [])
-        rows = [
-            {key: (value if value != "" else None) for key, value in row.items()} for row in reader
-        ]
+        try:
+            reader = csv.DictReader(io.StringIO(text))
+            columns = list(reader.fieldnames or [])
+            rows = [
+                {key: (value if value != "" else None) for key, value in row.items()}
+                for row in reader
+            ]
+        except csv.Error as exc:
+            raise ValueError(f"CSV parse failed: {exc}") from exc
         return columns, rows
     if suffix in {".jsonl", ".ndjson"}:
         rows = []
@@ -496,7 +510,13 @@ def validate_rows(file_type: str, columns: list[str], rows: list[dict[str, Any]]
     grain = GRAIN_KEYS[file_type]
     seen_keys: set[tuple[object, ...]] = set()
     for row in rows:
-        key = tuple(row.get(column) for column in grain)
+        raw_key = tuple(row.get(column) for column in grain)
+        try:
+            hash(raw_key)
+            key = raw_key
+        except TypeError:
+            result.failures.append(f"Grain key {grain} is not a scalar value")
+            continue
         if key in seen_keys:
             result.failures.append(f"Duplicate grain key {grain}: {key}")
             break
@@ -511,8 +531,9 @@ def validate_rows(file_type: str, columns: list[str], rows: list[dict[str, Any]]
     for index, row in enumerate(rows, start=1):
         try:
             contract.model.model_validate(row)
-        except ValidationError as exc:
-            result.failures.append(f"Row {index} is malformed: {exc.errors()[0]['msg']}")
+        except (ValidationError, TypeError, ValueError) as exc:
+            message = exc.errors()[0]["msg"] if isinstance(exc, ValidationError) else str(exc)
+            result.failures.append(f"Row {index} is malformed: {message}")
 
         if file_type == "payroll_deductions":
             try:
@@ -533,15 +554,39 @@ def validate_rows(file_type: str, columns: list[str], rows: list[dict[str, Any]]
 def validate_file(file_name: str, data: bytes, file_type: str | None = None) -> ContractResult:
     resolved_type = file_type or detect_file_type(file_name)
     if resolved_type is None or resolved_type not in CONTRACTS:
+        pii: list[str] = []
+        try:
+            columns, _rows = read_tabular_bytes(file_name, data)
+            pii = pii_columns(columns)
+        except (
+            ValueError,
+            TypeError,
+            AttributeError,
+            csv.Error,
+            json.JSONDecodeError,
+            UnicodeDecodeError,
+        ):
+            pii = []
+        failures = [f"Unknown landing file type for {file_name}"]
+        if pii:
+            failures.append(f"Forbidden PII columns present: {', '.join(pii)}")
         return ContractResult(
             ok=False,
             file_type=resolved_type or "unknown",
             row_count=0,
-            failures=[f"Unknown landing file type for {file_name}"],
+            failures=failures,
+            pii_columns=pii,
         )
     try:
         columns, rows = read_tabular_bytes(file_name, data)
-    except (ValueError, TypeError, AttributeError, json.JSONDecodeError, UnicodeDecodeError) as exc:
+    except (
+        ValueError,
+        TypeError,
+        AttributeError,
+        csv.Error,
+        json.JSONDecodeError,
+        UnicodeDecodeError,
+    ) as exc:
         return ContractResult(
             ok=False,
             file_type=resolved_type,

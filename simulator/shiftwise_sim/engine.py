@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import random
 import shutil
 from collections import defaultdict
@@ -364,6 +365,47 @@ def _apply_monthly_quits(
     return next_sequence
 
 
+def _row_payload(row: dict[str, Any]) -> dict[str, Any]:
+    return {key: value for key, value in row.items() if key != "updated_at"}
+
+
+def reconcile_updated_at(
+    tables: dict[str, list[dict[str, Any]]],
+    previous_dir: Path,
+) -> None:
+    """Keep updated_at stable for unchanged rows and advance it when values change."""
+    if not previous_dir.exists():
+        return
+    stamp = datetime.now(UTC).isoformat()
+    primary_keys = {
+        "employers": "employer_id",
+        "workers": "worker_id",
+        "shifts": "shift_id",
+        "transfers": "transfer_id",
+        "payroll_runs": "payroll_run_id",
+        "payroll_lines": "payroll_line_id",
+    }
+    for table_name, rows in tables.items():
+        previous_path = previous_dir / f"{table_name}.jsonl"
+        if not previous_path.exists():
+            continue
+        previous_rows = {}
+        with previous_path.open(encoding="utf-8") as handle:
+            for line in handle:
+                if line.strip():
+                    previous = json.loads(line)
+                    previous_rows[previous[primary_keys[table_name]]] = previous
+        for row in rows:
+            previous = previous_rows.get(row[primary_keys[table_name]])
+            if previous is None:
+                row["updated_at"] = stamp
+                continue
+            if _row_payload(previous) == _row_payload(row):
+                row["updated_at"] = previous.get("updated_at", row["updated_at"])
+            else:
+                row["updated_at"] = stamp
+
+
 def _reset_output_dir(output_dir: Path) -> None:
     if output_dir.exists():
         shutil.rmtree(output_dir)
@@ -375,6 +417,7 @@ def run_simulation(
     load_supabase: bool = True,
 ) -> SimulationResult:
     tables, truth = generate_operational_tables(config)
+    reconcile_updated_at(tables, config.output_dir / "operational")
     _reset_output_dir(config.output_dir)
 
     row_counts: dict[str, int] = {}

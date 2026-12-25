@@ -222,10 +222,26 @@ def fetch_local_rows(
     return rows
 
 
+def _row_fingerprint(row: dict[str, Any]) -> str:
+    payload = {
+        key: value
+        for key, value in row.items()
+        if key not in {"updated_at", "_batch_id", "_extracted_at"}
+    }
+    encoded = json.dumps(payload, sort_keys=True, default=str).encode("utf-8")
+    from shiftwise_pipeline.storage import sha256_bytes
+
+    return sha256_bytes(encoded)
+
+
 def rows_to_parquet_bytes(table_name: str, rows: list[dict[str, Any]]) -> bytes:
     schema = TABLE_SCHEMAS[table_name]
+    allowed = {field.name for field in schema}
     aligned = []
     for row in rows:
+        extra = sorted(key for key in row if key not in allowed)
+        if extra:
+            raise RuntimeError(f"{table_name} schema drift: unexpected columns {', '.join(extra)}")
         aligned.append({field.name: row.get(field.name) for field in schema})
     table = pa.Table.from_pylist(aligned, schema=schema)
     buffer = io.BytesIO()
@@ -243,15 +259,9 @@ def _pending_rows(
     primary_key = PRIMARY_KEYS[table_name]
     for row in rows:
         key = str(row.get(primary_key, ""))
-        stamp = parse_timestamp(row["updated_at"]) if row.get("updated_at") else None
+        fingerprint = _row_fingerprint(row)
         previous = extracted.get(key)
-        if key not in extracted:
-            pending.append(row)
-            continue
-        if stamp is not None and previous and stamp > parse_timestamp(previous):
-            pending.append(row)
-            continue
-        if watermark is None:
+        if key not in extracted or previous != fingerprint:
             pending.append(row)
     return pending
 
@@ -301,7 +311,7 @@ def extract_table(
         watermarks[table_name] = latest.isoformat()
     save_watermarks(storage, watermarks)
     for row in stamped:
-        table_keys[str(row.get(PRIMARY_KEYS[table_name], ""))] = str(row["updated_at"])
+        table_keys[str(row.get(PRIMARY_KEYS[table_name], ""))] = _row_fingerprint(row)
     save_extracted_keys(storage, key_state)
 
     result.update(
@@ -321,9 +331,8 @@ def build_fetcher(config: PipelineConfig) -> FetchRows:
     if config.local_operational_dir.exists():
 
         def fetch_local(table_name: str, cutoff: datetime) -> list[dict[str, Any]]:
-            include_all = cutoff == query_cutoff(None)
             return fetch_local_rows(
-                config.local_operational_dir, table_name, cutoff, include_all=include_all
+                config.local_operational_dir, table_name, cutoff, include_all=True
             )
 
         return fetch_local

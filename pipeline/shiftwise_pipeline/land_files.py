@@ -56,6 +56,10 @@ def _reconcile_or_allocate(
     return version, dest, False
 
 
+def _metadata_only_rejection(file_type: str, pii_columns: list[str]) -> bool:
+    return file_type == "unknown" or bool(pii_columns)
+
+
 def land_files(
     storage: StorageBackend | None = None,
     received_at: datetime | None = None,
@@ -71,8 +75,15 @@ def land_files(
         file_name = Path(key).name
         file_type = detect_file_type(key) or "unknown"
         coverage = coverage_key(key, file_type)
+        contract = validate_file(
+            key,
+            data,
+            None if file_type == "unknown" else file_type,
+        )
+        metadata_only = _metadata_only_rejection(file_type, contract.pii_columns)
         latest = latest_record(records, file_type, coverage)
-        if latest and latest.get("checksum") == checksum:
+
+        if not metadata_only and latest and latest.get("checksum") == checksum:
             results.append(
                 {
                     "file_name": file_name,
@@ -83,12 +94,6 @@ def land_files(
                 }
             )
             continue
-
-        contract = validate_file(
-            key,
-            data,
-            None if file_type == "unknown" else file_type,
-        )
 
         if contract.ok:
             version, dest, reconciled = _reconcile_or_allocate(
@@ -116,7 +121,6 @@ def land_files(
 
         prefix = _quarantine_prefix(file_type, checksum)
         reason_key = f"{prefix}/reason.json"
-        pii_rejected = bool(contract.pii_columns)
         reason = {
             "file_name": file_name,
             "checksum": checksum,
@@ -125,12 +129,10 @@ def land_files(
             "failures": contract.failures,
             "warnings": contract.warnings,
             "pii_columns": contract.pii_columns,
-            "payload_retained": not pii_rejected,
+            "payload_retained": not metadata_only,
         }
         quarantined_key = None
-        if pii_rejected:
-            backend.delete(key)
-        else:
+        if not metadata_only:
             quarantined_key = f"{prefix}/{file_name}"
             backend.write_bytes(quarantined_key, data)
         _write_reason(backend, reason_key, reason)
@@ -152,6 +154,8 @@ def land_files(
             },
         )
         records.append(record)
+        if metadata_only:
+            backend.delete(key)
         results.append(record)
 
     return results

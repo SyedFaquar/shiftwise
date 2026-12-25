@@ -26,7 +26,7 @@ def test_good_file_lands_and_writes_manifest(tmp_path: Path) -> None:
     assert results[0]["status"] == "landed"
     assert results[0]["version"] == "v1"
     raw_key = (
-        "raw/files/client_hr_extract/client_hr_extract_2024-01/v1/client_hr_extract_2024-01.csv"
+        "raw/files/client_hr_extract/client_hr_extract_2024-01.csv/v1/client_hr_extract_2024-01.csv"
     )
     assert storage.exists(raw_key)
     assert storage.read_bytes(raw_key) == storage.read_bytes(key)
@@ -51,7 +51,7 @@ def test_duplicate_checksum_is_skipped(tmp_path: Path) -> None:
     assert len(load_manifest(storage)) == 1
     raw_keys = storage.list_keys("raw/files/")
     assert raw_keys == [
-        "raw/files/client_hr_extract/client_hr_extract_2024-01/v1/client_hr_extract_2024-01.csv"
+        "raw/files/client_hr_extract/client_hr_extract_2024-01.csv/v1/client_hr_extract_2024-01.csv"
     ]
 
 
@@ -65,7 +65,7 @@ def test_corrected_file_lands_as_v2(tmp_path: Path) -> None:
     results = land_files(storage)
     assert results[0]["status"] == "landed"
     assert results[0]["version"] == "v2"
-    prefix = "raw/files/client_hr_extract/client_hr_extract_2024-01"
+    prefix = "raw/files/client_hr_extract/client_hr_extract_2024-01.csv"
     assert storage.exists(f"{prefix}/v1/client_hr_extract_2024-01.csv")
     assert storage.exists(f"{prefix}/v2/client_hr_extract_2024-01.csv")
     versions = [record["version"] for record in load_manifest(storage)]

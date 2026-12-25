@@ -70,10 +70,14 @@ def fetch_bls_payload(
         status = payload.get("status") if isinstance(payload, dict) else "invalid_payload"
         raise RuntimeError(f"BLS request failed: {status}")
     series = payload.get("Results", {}).get("series", [])
-    if not series:
-        raise RuntimeError("BLS request failed: empty series response")
-    if not any(item.get("data") for item in series):
-        raise RuntimeError("BLS request failed: empty series response")
+    by_id = {item.get("seriesID"): item for item in series}
+    missing = [
+        series_id
+        for series_id in JOLTS_QUITS_SERIES.values()
+        if not by_id.get(series_id, {}).get("data")
+    ]
+    if missing:
+        raise RuntimeError("BLS request failed: empty series response for " + ", ".join(missing))
     return payload
 
 
@@ -130,6 +134,36 @@ def _next_bls_key(storage: StorageBackend, stamp: datetime, content_hash: str) -
         version += 1
 
 
+def _reconcile_bls_object(
+    storage: StorageBackend,
+    stamp: datetime,
+    content_hash: str,
+    encoded: bytes,
+    latest: object,
+) -> str | None:
+    candidates = []
+    if storage.exists(BLS_OBJECT_KEY):
+        candidates.append(BLS_OBJECT_KEY)
+    prefix = f"raw/public/bls/load_date={stamp.date().isoformat()}/"
+    candidates.extend(storage.list_keys(prefix))
+    candidates.extend(storage.list_keys("raw/public/bls/"))
+    seen: set[str] = set()
+    for key in candidates:
+        if key in seen or not storage.exists(key):
+            continue
+        seen.add(key)
+        try:
+            payload = json.loads(storage.read_bytes(key).decode("utf-8"))
+        except (ValueError, UnicodeDecodeError):
+            continue
+        rows = payload.get("rows") if isinstance(payload, dict) else None
+        if isinstance(rows, list) and _content_hash(rows) == content_hash:
+            return key
+    _ = encoded
+    _ = latest
+    return None
+
+
 def extract_bls(
     storage: StorageBackend | None = None,
     client: httpx.Client | None = None,
@@ -158,12 +192,17 @@ def extract_bls(
             "checksum": latest.get("checksum"),
         }
 
-    if not backend.exists(BLS_OBJECT_KEY) and not latest:
-        object_key = BLS_OBJECT_KEY
+    reconciled_key = _reconcile_bls_object(backend, stamp, content_hash, encoded, latest)
+    wrote_file = reconciled_key is None
+    if reconciled_key is None:
+        if not backend.exists(BLS_OBJECT_KEY) and not latest:
+            object_key = BLS_OBJECT_KEY
+        else:
+            object_key = _next_bls_key(backend, stamp, content_hash)
+        backend.write_bytes(object_key, encoded)
     else:
-        object_key = _next_bls_key(backend, stamp, content_hash)
-    backend.write_bytes(object_key, encoded)
-    checksum = sha256_bytes(encoded)
+        object_key = reconciled_key
+    checksum = sha256_bytes(backend.read_bytes(object_key))
     write_json(
         backend,
         BLS_STATE_KEY,
@@ -175,7 +214,7 @@ def extract_bls(
         },
     )
     return {
-        "wrote_file": True,
+        "wrote_file": wrote_file,
         "object_key": object_key,
         "row_count": len(normalized["rows"]),
         "checksum": checksum,

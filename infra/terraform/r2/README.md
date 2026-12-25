@@ -34,3 +34,7 @@ terraform -chdir=infra/terraform/r2 validate
 ```
 
 `terraform plan` needs the credentials above. CI skips plan when they are unset.
+
+The HCP Terraform workspace must use **local execution mode**, or
+`CLOUDFLARE_API_TOKEN` must be set as a workspace environment variable.
+Otherwise remote runs never receive the Cloudflare token from the CI job.
