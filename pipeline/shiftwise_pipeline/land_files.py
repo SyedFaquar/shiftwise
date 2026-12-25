@@ -61,8 +61,15 @@ def _metadata_only_rejection(
     pii_columns: list[str],
     parsed: bool,
     extra_columns: list[str],
+    invalid_hashed_ids: bool,
 ) -> bool:
-    return file_type == "unknown" or not parsed or bool(pii_columns) or bool(extra_columns)
+    return (
+        file_type == "unknown"
+        or not parsed
+        or bool(pii_columns)
+        or bool(extra_columns)
+        or invalid_hashed_ids
+    )
 
 
 def land_files(
@@ -90,10 +97,16 @@ def land_files(
             contract.pii_columns,
             contract.parsed,
             contract.extra_columns,
+            contract.invalid_hashed_ids,
         )
         latest = latest_record(records, file_type, coverage)
 
-        if not contract.pii_columns and latest and latest.get("checksum") == checksum:
+        if (
+            not contract.pii_columns
+            and latest
+            and latest.get("checksum") == checksum
+            and (latest.get("status") == "landed" or not contract.ok)
+        ):
             results.append(
                 {
                     "file_name": file_name,

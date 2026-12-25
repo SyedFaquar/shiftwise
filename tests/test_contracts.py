@@ -80,7 +80,8 @@ def test_new_column_is_rejected_by_strict_allowlist() -> None:
     assert not result.ok
     assert "home_store" in result.extra_columns
     assert any("strict allowlist" in failure for failure in result.failures)
-    assert any("home_store" in failure for failure in result.failures)
+    assert any("count=1" in failure for failure in result.failures)
+    assert all("home_store" not in failure for failure in result.failures)
 
 
 def test_empty_file_fails() -> None:
@@ -105,4 +106,6 @@ def test_malformed_hashed_id_fails() -> None:
         "client_hr_extract",
     )
     assert not result.ok
-    assert any("malformed" in failure for failure in result.failures)
+    assert result.invalid_hashed_ids
+    assert any("hashed identifier" in failure for failure in result.failures)
+    assert all("worker-plain" not in failure for failure in result.failures)

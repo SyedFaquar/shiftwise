@@ -394,7 +394,7 @@ def test_finding_16_duplicate_grain_keys_are_rejected() -> None:
         "client_hr_extract",
     )
     assert not result.ok
-    assert any("Duplicate grain key" in failure for failure in result.failures)
+    assert any("duplicate grain key" in failure for failure in result.failures)
 
 
 def test_finding_17_non_finite_numbers_are_rejected() -> None:

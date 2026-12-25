@@ -27,6 +27,8 @@ Shiftwise keeps credentials out of git, logs, manifests, and quarantine files.
 | `CLOUDFLARE_API_TOKEN` / `CLOUDFLARE_ACCOUNT_ID` | Environment or GitHub Secrets |
 | `TF_API_TOKEN` / `TF_TOKEN_app_terraform_io` / `TF_CLOUD_ORGANIZATION` | Environment or GitHub Secrets |
 | `BLS_API_KEY` | Optional environment or GitHub Secrets |
+| `ANTHROPIC_API_KEY` / `CLAUDE_CODE_OAUTH_TOKEN` | Optional GitHub Secrets for the agent CI loop |
+| `AGENT_LOOP_TOKEN` | Optional fine-grained PAT for agent-fix pushes |
 
 Local extract and land runs can use the filesystem backend when no R2 variables
 are set. If any R2 variable is set, every required R2 variable must be present;

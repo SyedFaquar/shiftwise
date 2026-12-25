@@ -126,4 +126,5 @@ def test_new_column_is_rejected_without_copying_payload(tmp_path: Path) -> None:
         storage.read_bytes(f"quarantine/client_hr_extract/{checksum}/reason.json").decode("utf-8")
     )
     assert reason["payload_retained"] is False
-    assert any("home_store" in failure for failure in reason["failures"])
+    assert any("count=1" in failure for failure in reason["failures"])
+    assert all("home_store" not in failure for failure in reason["failures"])

@@ -79,3 +79,5 @@ tests/                Pytest suite
 
 Engineering rules live in [CLAUDE.md](CLAUDE.md) and [AGENTS.md](AGENTS.md).
 Secret-handling rules live in [docs/security.md](docs/security.md).
+The optional agent review/fix loop is documented in
+[docs/agent-ci-loop.md](docs/agent-ci-loop.md).

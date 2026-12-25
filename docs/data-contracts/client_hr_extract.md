@@ -37,8 +37,13 @@ The contract is a strict column allowlist. Only the columns listed above
 may appear, including nested JSON keys.
 
 - Unknown or extra columns: reject the file. Write metadata-only
-  `reason.json` and a manifest record. Do not copy the payload to
+  `reason.json` and a manifest record. Report only the unexpected-column
+  count, never the header or cell values. Do not copy the payload to
   `quarantine/`. Leave a non-PII original in `landing/`.
+- Invalid hashed IDs: treat the payload as potentially sensitive.
+  Metadata-only rejection; do not copy the raw file to `quarantine/`.
+- Contract error messages name the row and column only. They never echo
+  cell values.
 - Nested objects or keys that are not in the contract: reject the file.
 - Removed required columns: quarantine the file.
 - Retyped columns: quarantine the file.

@@ -1,0 +1,174 @@
+name: Agent Review
+
+on:
+  workflow_run:
+    workflows: ["CI"]
+    types: [completed]
+
+concurrency:
+  group: agent-review-${{ github.event.workflow_run.head_branch }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  pull-requests: write
+  issues: write
+  actions: read
+  id-token: write
+
+jobs:
+  review:
+    if: github.event.workflow_run.event == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      pull-requests: write
+      issues: write
+      actions: read
+      id-token: write
+    steps:
+      - name: Skip when agent-loop secrets are missing
+        id: secrets
+        env:
+          AGENT_LOOP_TOKEN: ${{ secrets.AGENT_LOOP_TOKEN }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ -z "${AGENT_LOOP_TOKEN}" ] || { [ -z "${ANTHROPIC_API_KEY}" ] && [ -z "${CLAUDE_CODE_OAUTH_TOKEN}" ]; }; then
+            echo "::notice::Skipping Agent Review: set AGENT_LOOP_TOKEN and either ANTHROPIC_API_KEY or CLAUDE_CODE_OAUTH_TOKEN to enable the loop."
+            echo "skip=true" >> "${GITHUB_OUTPUT}"
+            exit 0
+          fi
+          echo "skip=false" >> "${GITHUB_OUTPUT}"
+
+      - name: Resolve pull request
+        id: pr
+        if: steps.secrets.outputs.skip != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
+        run: |
+          set -euo pipefail
+          pr_number="$(gh pr list --repo "${GITHUB_REPOSITORY}" --head "${HEAD_BRANCH}" --state open --json number --jq '.[0].number // empty')"
+          if [ -z "${pr_number}" ]; then
+            echo "::notice::Skipping Agent Review: no open pull request found for ${HEAD_BRANCH}."
+            echo "skip=true" >> "${GITHUB_OUTPUT}"
+            exit 0
+          fi
+          echo "skip=false" >> "${GITHUB_OUTPUT}"
+          echo "number=${pr_number}" >> "${GITHUB_OUTPUT}"
+
+      - name: Enforce the 3-round review cap
+        id: rounds
+        if: steps.secrets.outputs.skip != 'true' && steps.pr.outputs.skip != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ steps.pr.outputs.number }}
+        run: |
+          set -euo pipefail
+          gh label create "needs-agent-fix" --color B60205 --description "Reviewer found blockers for the fixer agent" >/dev/null 2>&1 || true
+          gh label create "agent-loop-stopped" --color 5319E7 --description "Agent review/fix loop hit the 3-round cap" >/dev/null 2>&1 || true
+          rounds="$(gh api --paginate "repos/${GITHUB_REPOSITORY}/issues/${PR_NUMBER}/comments" --jq '[.[] | select(.body | contains("<!-- agent-review-round -->"))] | length')"
+          echo "rounds=${rounds}" >> "${GITHUB_OUTPUT}"
+          if [ "${rounds}" -ge 3 ]; then
+            gh pr edit "${PR_NUMBER}" --repo "${GITHUB_REPOSITORY}" --add-label "agent-loop-stopped"
+            gh pr edit "${PR_NUMBER}" --repo "${GITHUB_REPOSITORY}" --remove-label "needs-agent-fix" || true
+            gh pr comment "${PR_NUMBER}" --repo "${GITHUB_REPOSITORY}" --body "$(cat <<'EOF'
+          <!-- agent-loop-handoff -->
+          The automated review/fix loop stopped after 3 rounds. Syed, please take over from here: inspect the remaining review comments, decide whether to fix or close, and merge only after CI is green. This workflow never merges the pull request.
+          EOF
+          )"
+            echo "::notice::Agent Review stopped after 3 rounds; handing off to Syed."
+            echo "stop=true" >> "${GITHUB_OUTPUT}"
+            exit 0
+          fi
+          echo "stop=false" >> "${GITHUB_OUTPUT}"
+
+      - name: Check out pull request head
+        if: steps.secrets.outputs.skip != 'true' && steps.pr.outputs.skip != 'true' && steps.rounds.outputs.stop != 'true'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          set -euo pipefail
+          # This repository uses Git SHA-256 object IDs. The official checkout
+          # action runs `git init` with the default SHA-1 format, then fetch
+          # fails with "mismatched algorithms: client sha1; server sha256".
+          git init --object-format=sha256
+          git remote add origin "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          git fetch --depth=50 origin "${HEAD_SHA}"
+          git checkout --detach FETCH_HEAD
+
+      - name: Run read-only reviewer agent
+        id: reviewer
+        if: steps.secrets.outputs.skip != 'true' && steps.pr.outputs.skip != 'true' && steps.rounds.outputs.stop != 'true'
+        uses: anthropics/claude-code-action@v1
+        with:
+          anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          additional_permissions: |
+            actions: read
+          prompt: |
+            REPO: ${{ github.repository }}
+            PR NUMBER: ${{ steps.pr.outputs.number }}
+            CI RUN ID: ${{ github.event.workflow_run.id }}
+            CI CONCLUSION: ${{ github.event.workflow_run.conclusion }}
+
+            You are the Shiftwise reviewer agent. You have read-only access to code.
+            Never commit, push, edit files, or merge the pull request.
+
+            Inspect the change with:
+            - gh pr diff ${{ steps.pr.outputs.number }}
+            - gh pr view ${{ steps.pr.outputs.number }}
+            - gh run view ${{ github.event.workflow_run.id }} --log-failed
+
+            Leave inline review comments only for concrete bugs, security issues,
+            PII leaks, or CI failures. Do not nitpick style.
+
+            Return structured output with:
+            - blockers: true if any blocker remains, including a failed CI run
+            - summary: a short review summary for the pull request
+          claude_args: |
+            --max-turns 12
+            --disallowedTools Edit,Write,NotebookEdit
+            --allowedTools Read,Grep,Glob,Bash(gh pr diff:*),Bash(gh pr view:*),Bash(gh run view:*),mcp__github_inline_comment__create_inline_comment
+            --json-schema '{"type":"object","properties":{"blockers":{"type":"boolean"},"summary":{"type":"string"}},"required":["blockers","summary"]}'
+
+      - name: Publish review summary and labels
+        if: steps.secrets.outputs.skip != 'true' && steps.pr.outputs.skip != 'true' && steps.rounds.outputs.stop != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ steps.pr.outputs.number }}
+          CI_CONCLUSION: ${{ github.event.workflow_run.conclusion }}
+          STRUCTURED: ${{ steps.reviewer.outputs.structured_output }}
+        run: |
+          set -euo pipefail
+          blockers="$(printf '%s' "${STRUCTURED}" | jq -r '.blockers // empty')"
+          summary="$(printf '%s' "${STRUCTURED}" | jq -r '.summary // empty')"
+          if [ -z "${summary}" ]; then
+            summary="Reviewer agent finished without a structured summary."
+          fi
+          if [ "${CI_CONCLUSION}" != "success" ]; then
+            blockers="true"
+          fi
+          if [ "${blockers}" = "true" ]; then
+            gh pr edit "${PR_NUMBER}" --repo "${GITHUB_REPOSITORY}" --add-label "needs-agent-fix"
+            gh pr comment "${PR_NUMBER}" --repo "${GITHUB_REPOSITORY}" --body "$(cat <<EOF
+          <!-- agent-review-round -->
+          Reviewer found blockers. The fixer agent should address the inline comments.
+
+          ${summary}
+          EOF
+          )"
+            exit 0
+          fi
+          gh pr edit "${PR_NUMBER}" --repo "${GITHUB_REPOSITORY}" --remove-label "needs-agent-fix" || true
+          gh pr comment "${PR_NUMBER}" --repo "${GITHUB_REPOSITORY}" --body "$(cat <<EOF
+          <!-- agent-review-round -->
+          CI is green and the reviewer found no blockers. This pull request is ready for human merge review. The agent loop never merges.
+
+          ${summary}
+          EOF
+          )"

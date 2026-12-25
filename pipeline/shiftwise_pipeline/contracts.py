@@ -86,6 +86,7 @@ GRAIN_KEYS = {
     "settlement": ("transfer_id",),
     "payroll_deductions": ("payroll_line_id",),
 }
+SNIFFABLE_SUFFIXES = {".csv", ".json", ".jsonl", ".ndjson", ".parquet", ".txt"}
 
 WORKER_ID_RE = re.compile(r"^wrk_[0-9a-f]{24}$")
 EMPLOYER_ID_RE = re.compile(r"^emp_[a-z0-9_]+$")
@@ -93,6 +94,12 @@ SHIFT_ID_RE = re.compile(r"^sft_[0-9a-f]{24}$")
 TRANSFER_ID_RE = re.compile(r"^xfr_[0-9a-f]{24}$")
 PAYROLL_RUN_ID_RE = re.compile(r"^pay_[0-9a-f]{24}$")
 PAYROLL_LINE_ID_RE = re.compile(r"^pln_[0-9a-f]{24}$")
+HASHED_ID_COLUMNS = {
+    "worker_id": WORKER_ID_RE,
+    "transfer_id": TRANSFER_ID_RE,
+    "payroll_run_id": PAYROLL_RUN_ID_RE,
+    "payroll_line_id": PAYROLL_LINE_ID_RE,
+}
 
 
 def normalize_column_name(name: str) -> str:
@@ -170,7 +177,7 @@ def _parse_date(value: object) -> date:
         return value.date()
     if isinstance(value, str) and DATE_RE.fullmatch(value):
         return date.fromisoformat(value)
-    raise ValueError(f"Expected ISO date, got {value!r}")
+    raise ValueError("Expected ISO date")
 
 
 def _parse_datetime(value: object) -> datetime:
@@ -178,7 +185,7 @@ def _parse_datetime(value: object) -> datetime:
         return value
     if isinstance(value, str) and TIMESTAMP_RE.fullmatch(value):
         return datetime.fromisoformat(value.replace("Z", "+00:00"))
-    raise ValueError(f"Expected ISO timestamp, got {value!r}")
+    raise ValueError("Expected ISO timestamp")
 
 
 def _finite_number(value: object) -> float:
@@ -418,6 +425,7 @@ class ContractResult:
     pii_columns: list[str] = field(default_factory=list)
     extra_columns: list[str] = field(default_factory=list)
     parsed: bool = True
+    invalid_hashed_ids: bool = False
 
 
 def detect_file_type(key: str) -> str | None:
@@ -566,6 +574,11 @@ PARSE_ERRORS = (
 
 
 def sniff_header_columns(file_name: str, data: bytes) -> list[str]:
+    suffix = Path(file_name).suffix.lower()
+    if suffix not in SNIFFABLE_SUFFIXES:
+        return []
+    if suffix == ".parquet":
+        return []
     text = None
     for encoding in ("utf-8-sig", "latin-1"):
         try:
@@ -578,8 +591,7 @@ def sniff_header_columns(file_name: str, data: bytes) -> list[str]:
     first = next((line for line in text.splitlines() if line.strip()), "")
     if not first:
         return []
-    suffix = Path(file_name).suffix.lower()
-    if suffix in {".csv", ".txt", ""} or "," in first:
+    if suffix in {".csv", ".txt"}:
         try:
             return [column for column in next(csv.reader([first])) if column]
         except csv.Error:
@@ -616,7 +628,7 @@ def validate_rows(file_type: str, columns: list[str], rows: list[dict[str, Any]]
     result.extra_columns = extra
     if extra:
         result.failures.append(
-            "Unexpected columns rejected by strict allowlist: " + ", ".join(extra)
+            f"Unexpected columns rejected by strict allowlist (count={len(extra)})"
         )
 
     if not rows:
@@ -633,7 +645,7 @@ def validate_rows(file_type: str, columns: list[str], rows: list[dict[str, Any]]
             result.failures.append(f"Grain key {grain} is not a scalar value")
             continue
         if key in seen_keys:
-            result.failures.append(f"Duplicate grain key {grain}: {key}")
+            result.failures.append(f"Row {len(seen_keys) + 1}: duplicate grain key on {grain}")
             break
         seen_keys.add(key)
 
@@ -644,14 +656,24 @@ def validate_rows(file_type: str, columns: list[str], rows: list[dict[str, Any]]
                 result.failures.append(f"Column {column} was retyped; expected {expected}")
 
     for index, row in enumerate(rows, start=1):
+        for column, pattern in HASHED_ID_COLUMNS.items():
+            if column not in row or row.get(column) in (None, ""):
+                continue
+            value = row.get(column)
+            if not isinstance(value, str) or not pattern.match(value):
+                result.invalid_hashed_ids = True
+                result.failures.append(
+                    f"Row {index}: column '{column}' is not a valid hashed identifier"
+                )
         try:
             contract.model.model_validate(row)
-        except OverflowError as exc:
+        except OverflowError:
             result.parsed = False
-            result.failures.append(f"Row {index} is malformed: {exc}")
+            result.failures.append(f"Row {index}: column value is not a finite number")
         except (ValidationError, TypeError, ValueError) as exc:
-            message = exc.errors()[0]["msg"] if isinstance(exc, ValidationError) else str(exc)
-            result.failures.append(f"Row {index} is malformed: {message}")
+            message = _row_failure_message(index, exc, contract.required_columns)
+            if message:
+                result.failures.append(message)
 
         if file_type == "payroll_deductions":
             try:
@@ -697,9 +719,9 @@ def validate_file(file_name: str, data: bytes, file_type: str | None = None) -> 
         )
     try:
         columns, rows = read_tabular_bytes(file_name, data)
-    except PARSE_ERRORS as exc:
+    except PARSE_ERRORS:
         pii = pii_columns(sniff_header_columns(file_name, data))
-        failures = [f"Unable to parse {file_name}: {exc}"]
+        failures = [f"Unable to parse {file_name}"]
         if pii:
             failures.append(f"Forbidden PII columns present: {', '.join(pii)}")
         return ContractResult(
@@ -711,3 +733,39 @@ def validate_file(file_name: str, data: bytes, file_type: str | None = None) -> 
             parsed=False,
         )
     return validate_rows(resolved_type, columns, rows)
+
+
+def _row_failure_message(
+    index: int,
+    exc: Exception,
+    allowed_columns: tuple[str, ...],
+) -> str:
+    column = "unknown"
+    detail = "is malformed"
+    if isinstance(exc, ValidationError) and exc.errors():
+        error = exc.errors()[0]
+        loc = error.get("loc") or ()
+        if loc:
+            column = str(loc[-1])
+        if column not in allowed_columns:
+            return ""
+        message = str(error.get("msg", "")).lower()
+        if "date" in message or column.endswith("_date"):
+            detail = "is not a valid ISO date"
+        elif "timestamp" in message or column.endswith("_ts"):
+            detail = "is not a valid ISO timestamp"
+        elif "hashed" in message:
+            detail = "is not a valid hashed identifier"
+        elif "finite" in message or "number" in message:
+            detail = "is not a valid number"
+    elif isinstance(exc, ValueError):
+        text = str(exc).lower()
+        if "iso date" in text:
+            detail = "is not a valid ISO date"
+        elif "iso timestamp" in text:
+            detail = "is not a valid ISO timestamp"
+        elif "finite" in text:
+            detail = "is not a valid number"
+    if column == "unknown":
+        return f"Row {index}: {detail}"
+    return f"Row {index}: column '{column}' {detail}"
