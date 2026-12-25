@@ -46,10 +46,13 @@ flowchart LR
 make setup
 make lint
 make test
+make simulate
 ```
 
-`make setup` runs `uv sync`. Copy `.env.example` to `.env` when later phases need
-credentials. Never commit secrets.
+`make setup` runs `uv sync`. `make simulate` writes seeded operational JSONL to
+`simulator/output/`. If `SUPABASE_DB_URL` is set, it also upserts the clean
+tables. Copy `.env.example` to `.env` when later phases need credentials. Never
+commit secrets.
 
 ## Repository layout
 
@@ -60,7 +63,7 @@ simulator/            Product-data simulator and employer config
 pipeline/             Extract, land, and load jobs
 transform/            dbt project (later phases)
 app/                  Streamlit app (later phases)
-supabase/migrations/  Operational schema (later phases)
+supabase/migrations/  Operational schema
 infra/terraform/      Cloud landing infrastructure (later phases)
 tests/                Pytest suite
 ```

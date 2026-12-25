@@ -39,13 +39,14 @@ Implement only the phase requested in the current task.
 ## Local commands
 
 ```bash
-make setup   # uv sync
-make lint    # ruff check, ruff format --check, sqlfluff when .sql files exist
-make test    # pytest
+make setup     # uv sync
+make lint      # ruff check, ruff format --check, sqlfluff when .sql files exist
+make test      # pytest
+make simulate  # seeded product-data generation
 ```
 
-Future-phase targets (`simulate`, `extract`, `land`, `load`, `build`, `export`,
-`app`) print the phase that implements them until that work lands.
+Future-phase targets (`extract`, `land`, `load`, `build`, `export`, `app`)
+print the phase that implements them until that work lands.
 
 ## AI commands
 

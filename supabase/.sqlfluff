@@ -1,0 +1,4 @@
+[sqlfluff]
+# Operational migrations target Supabase / Postgres.
+dialect = postgres
+max_line_length = 120

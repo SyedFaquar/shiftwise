@@ -2,6 +2,7 @@
 
 UV ?= uv
 SQL_FILES := $(shell find . \( -path './.venv' -o -path './.git' -o -path './transform/target' -o -path './transform/dbt_packages' \) -prune -o -name '*.sql' -print)
+PYTHONPATH_VALUE := simulator:pipeline:.
 
 setup:
 	$(UV) sync
@@ -17,10 +18,10 @@ lint:
 	fi
 
 test:
-	$(UV) run pytest
+	PYTHONPATH=$(PYTHONPATH_VALUE) $(UV) run pytest
 
 simulate:
-	@echo "Phase 1 implements simulate: seeded product-data generation into Supabase and R2 landing."
+	PYTHONPATH=$(PYTHONPATH_VALUE) $(UV) run python -m shiftwise_sim
 
 extract:
 	@echo "Phase 3 implements extract: public labor-market API pulls (BLS JOLTS, DOL, Indeed, Open States)."

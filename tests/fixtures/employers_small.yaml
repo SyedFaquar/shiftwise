@@ -1,0 +1,21 @@
+history_start: "2024-01-01"
+history_end: "2024-03-31"
+
+employers:
+  - employer_id: emp_test_md_retail
+    name: Test Harbor Retail
+    industry: retail
+    state: MD
+    headcount: 8
+    pay_frequency: weekly
+    go_live_date: "2024-01-15"
+    is_largest_client: false
+
+  - employer_id: emp_test_nv_kitchen
+    name: Test Mesa Kitchen
+    industry: restaurants
+    state: NV
+    headcount: 12
+    pay_frequency: biweekly
+    go_live_date: "2024-02-01"
+    is_largest_client: true
