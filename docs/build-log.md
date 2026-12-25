@@ -58,10 +58,6 @@ belong in `docs/adr/`.
   versions on the full path below `landing/`, catch Parquet `OSError` and
   JSON `OverflowError`, and record a BLS `A -> B -> A` revert as a new
   snapshot.
-- Added optional Agent Review and Agent Fix workflows plus
-  `docs/agent-ci-loop.md`. The loop skips cleanly until
-  `AGENT_LOOP_TOKEN` and an Anthropic credential are configured, and a
-  human still merges.
 - Stopped echoing cell values in contract errors, treated invalid hashed
   IDs as metadata-only rejections, allowed previously quarantined files to
   land after a contract update, and stopped sniffing non-data files such
