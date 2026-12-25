@@ -15,6 +15,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 
 from shiftwise_pipeline.config import PipelineConfig, load_pipeline_config
+from shiftwise_pipeline.redact import redact_exception
 from shiftwise_pipeline.retry import NETWORK_RETRY
 from shiftwise_pipeline.storage import StorageBackend, get_storage
 from shiftwise_pipeline.watermarks import (
@@ -83,12 +84,15 @@ def fetch_postgres_rows(db_url: str, table_name: str, cutoff: datetime) -> list[
         "where updated_at > %s "
         f"order by updated_at, {PRIMARY_KEYS[table_name]}"
     )
-    with (
-        psycopg.connect(db_url, row_factory=dict_row) as connection,
-        connection.cursor() as cursor,
-    ):
-        cursor.execute(sql, (cutoff,))
-        rows = cursor.fetchall()
+    try:
+        with (
+            psycopg.connect(db_url, row_factory=dict_row) as connection,
+            connection.cursor() as cursor,
+        ):
+            cursor.execute(sql, (cutoff,))
+            rows = cursor.fetchall()
+    except Exception as exc:
+        raise RuntimeError(f"database extract failed: {redact_exception(exc, [db_url])}") from None
     return [_normalize_row(dict(row)) for row in rows]
 
 

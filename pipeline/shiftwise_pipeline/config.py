@@ -36,6 +36,17 @@ class PipelineConfig:
             and (self.r2_account_id or self.r2_endpoint_url)
         )
 
+    def __repr__(self) -> str:
+        return (
+            "PipelineConfig("
+            f"storage_root={self.storage_root!r}, "
+            f"db_url={'[SET]' if self.db_url else '[UNSET]'}, "
+            f"r2_bucket={self.r2_bucket!r}, "
+            f"r2_access_key_id={'[SET]' if self.r2_access_key_id else '[UNSET]'}, "
+            f"r2_secret_access_key={'[SET]' if self.r2_secret_access_key else '[UNSET]'}, "
+            f"bls_api_key={'[SET]' if self.bls_api_key else '[UNSET]'})"
+        )
+
 
 def load_pipeline_config() -> PipelineConfig:
     root = repo_root()

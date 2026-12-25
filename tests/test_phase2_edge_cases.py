@@ -450,7 +450,7 @@ def _bls_client(failures: int, error: Exception | None = None) -> httpx.Client:
 def test_bls_retry_exhaustion_writes_nothing(tmp_path: Path) -> None:
     storage = LocalStorage(tmp_path)
     client = _bls_client(failures=3)
-    with pytest.raises(httpx.HTTPStatusError):
+    with pytest.raises(RuntimeError, match="BLS request failed"):
         extract_bls(
             storage=storage,
             client=client,
@@ -515,7 +515,7 @@ def test_postgres_retry_exhaustion_raises(monkeypatch: pytest.MonkeyPatch) -> No
         raise ConnectionError("db unavailable")
 
     monkeypatch.setattr("psycopg.connect", fake_connect)
-    with pytest.raises(ConnectionError):
+    with pytest.raises(RuntimeError, match="database extract failed"):
         fetch_postgres_rows(
             "postgresql://example",
             "employers",

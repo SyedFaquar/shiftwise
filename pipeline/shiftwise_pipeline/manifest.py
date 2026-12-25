@@ -6,6 +6,7 @@ import json
 from datetime import UTC, datetime
 from typing import Any
 
+from shiftwise_pipeline.redact import assert_no_credentials
 from shiftwise_pipeline.storage import StorageBackend
 
 MANIFEST_KEY = "state/manifest.jsonl"
@@ -45,6 +46,7 @@ def next_version(
 def append_manifest_record(storage: StorageBackend, record: dict[str, Any]) -> dict[str, Any]:
     payload = dict(record)
     payload.setdefault("received_at", datetime.now(UTC).isoformat())
+    assert_no_credentials(payload)
     existing = b""
     if storage.exists(MANIFEST_KEY):
         existing = storage.read_bytes(MANIFEST_KEY)

@@ -47,3 +47,6 @@ belong in `docs/adr/`.
   already records the operational source schema.
 - Expanded Phase 2 tests for watermark boundaries, empty inputs, malformed
   files, retry exhaustion, and landing version edge cases.
+- Audited tracked files for hardcoded credentials and found none. Hardened
+  `.gitignore`, added gitleaks pre-commit and CI scans, and redacted runtime
+  secrets from errors, manifests, and quarantine files.

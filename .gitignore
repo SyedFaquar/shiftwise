@@ -29,6 +29,25 @@ env/
 # Secrets and local env
 .env
 .env.*
+*.pem
+*.key
+*.p12
+*.pfx
+*.crt
+*credentials*
+*secret*
+secrets.json
+secrets.yaml
+secrets.yml
+
+# Local cloud config
+.aws/
+.gcp/
+.azure/
+.boto
+credentials
+application_default_credentials.json
+gcloud-service-key.json
 
 # uv / packaging
 .uv/
@@ -45,10 +64,11 @@ logs/
 
 # Terraform
 **/.terraform/
+.terraform/
 *.tfstate
 *.tfstate.*
 *.tfvars
-!*.tfvars.example
+*.tfvars.json
 crash.log
 crash.*.log
 override.tf

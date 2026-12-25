@@ -9,6 +9,7 @@ from typing import Any
 import httpx
 
 from shiftwise_pipeline.config import load_pipeline_config
+from shiftwise_pipeline.redact import redact_exception
 from shiftwise_pipeline.retry import NETWORK_RETRY
 from shiftwise_pipeline.storage import StorageBackend, get_storage, sha256_bytes
 
@@ -43,6 +44,8 @@ def fetch_bls_payload(
         response = http.post(BLS_API_URL, json=body)
         response.raise_for_status()
         payload = response.json()
+    except Exception as exc:
+        raise RuntimeError(f"BLS request failed: {redact_exception(exc, [api_key])}") from None
     finally:
         if owns_client:
             http.close()

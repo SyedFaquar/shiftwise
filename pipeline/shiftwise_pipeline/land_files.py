@@ -14,6 +14,7 @@ from shiftwise_pipeline.manifest import (
     load_manifest,
     next_version,
 )
+from shiftwise_pipeline.redact import assert_no_credentials
 from shiftwise_pipeline.storage import StorageBackend, get_storage, iter_data_keys, sha256_bytes
 
 
@@ -95,6 +96,7 @@ def land_files(
             "failures": contract.failures,
             "warnings": contract.warnings,
         }
+        assert_no_credentials(reason)
         backend.write_bytes(
             reason_key,
             json.dumps(reason, indent=2, sort_keys=True).encode("utf-8") + b"\n",

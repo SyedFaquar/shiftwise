@@ -55,6 +55,7 @@ quits into local storage or Cloudflare R2. `make land` validates files in
 `landing/` and writes accepted objects to `raw/` or failed objects to
 `quarantine/`. Supabase loads use the `SUPABASE_DB_URL` GitHub secret
 through the **Simulate and load Supabase** workflow. Never commit secrets.
+Credential handling is documented in [docs/security.md](docs/security.md).
 
 ## Repository layout
 
@@ -73,3 +74,4 @@ tests/                Pytest suite
 ## Conventions
 
 Engineering rules live in [CLAUDE.md](CLAUDE.md) and [AGENTS.md](AGENTS.md).
+Secret-handling rules live in [docs/security.md](docs/security.md).
