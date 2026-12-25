@@ -29,8 +29,8 @@ the same rules.
 4. **Raw in R2 is append-only.** Never edit a landed object. Fixes happen in dbt.
 5. **Zero PII anywhere.** Use hashed IDs only. Do not store names, SSNs, or bank
    details, including fake values.
-6. **Secrets stay out of git.** Use GitHub Secrets or a local `.env`. Never put
-   credentials in the repo or in notebooks.
+6. **Secrets stay out of git.** Use GitHub Secrets. Never put credentials in the
+   repo or in notebooks.
 7. **Every app number traces back.** A displayed metric must resolve to a mart, a
    test, and a source.
 8. **Small PRs that pass CI.** Record real decisions in `docs/adr/` and incidents

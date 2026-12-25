@@ -28,8 +28,9 @@ optional load target.
   key for later quarantine work.
 - Hidden engagement scores stay in `simulator_truth/` and are not loaded into
   operational tables.
-- If `SUPABASE_DB_URL` is set, the simulator applies migrations and upserts the
-  clean tables. If it is unset, generation still succeeds.
+- If `SUPABASE_DB_URL` is set from GitHub Secrets, the simulator applies
+  migrations and upserts the clean tables. If it is unset, generation still
+  succeeds.
 - Cloudflare R2 landing stays in Phase 2.
 
 Operational grain:

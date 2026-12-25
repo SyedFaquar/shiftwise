@@ -56,7 +56,7 @@ def main() -> None:
     if result.supabase_loaded:
         print("Loaded clean operational tables into Supabase.")
     else:
-        print("Skipped Supabase load; set SUPABASE_DB_URL to upsert the clean tables.")
+        print("Skipped Supabase load; set the SUPABASE_DB_URL GitHub secret for the load workflow.")
 
 
 if __name__ == "__main__":

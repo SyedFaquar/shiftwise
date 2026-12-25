@@ -50,9 +50,8 @@ make simulate
 ```
 
 `make setup` runs `uv sync`. `make simulate` writes seeded operational JSONL to
-`simulator/output/`. If `SUPABASE_DB_URL` is set, it also upserts the clean
-tables. Copy `.env.example` to `.env` when later phases need credentials. Never
-commit secrets.
+`simulator/output/`. Supabase loads use the `SUPABASE_DB_URL` GitHub secret
+through the **Simulate and load Supabase** workflow. Never commit secrets.
 
 ## Repository layout
 

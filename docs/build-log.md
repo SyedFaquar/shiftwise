@@ -29,3 +29,6 @@ belong in `docs/adr/`.
 - Planted extract defects and wrote `defects_manifest.jsonl` as the answer key.
 - `make simulate` writes local JSONL and optionally upserts clean tables when
   `SUPABASE_DB_URL` is set. R2 landing stays in Phase 2.
+- Supabase credentials now come from the `SUPABASE_DB_URL` GitHub secret.
+  `.env.example` was removed. The load workflow is manual
+  (`Simulate and load Supabase`).
