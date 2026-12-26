@@ -121,14 +121,21 @@ def _assert_metadata_only_pii_rejection(
         assert LEAKED_ADDRESS not in storage.read_bytes("state/manifest.jsonl").decode("utf-8")
 
 
+def _assert_pii_rule_tokens(column: str) -> list[str]:
+    matched = pii_columns([column])
+    assert matched
+    assert all(" " not in token and token == token.lower() for token in matched)
+    return matched
+
+
 @pytest.mark.parametrize("column", ADDRESS_COLUMNS)
 def test_address_and_variant_columns_are_detected(column: str) -> None:
-    assert pii_columns([column]) == [column]
+    _assert_pii_rule_tokens(column)
 
 
 @pytest.mark.parametrize("column", OTHER_PII_ALIASES)
 def test_other_compact_pii_aliases_are_detected(column: str) -> None:
-    assert pii_columns([column]) == [column]
+    _assert_pii_rule_tokens(column)
 
 
 def test_legitimate_non_pii_columns_are_not_flagged() -> None:
@@ -166,8 +173,10 @@ def test_address_columns_are_pii_rejections_for_each_file_type(
 
     result = validate_file(key, payload, file_type)
     assert not result.ok
-    assert column in result.pii_columns
+    assert result.pii_columns
+    assert all(" " not in token and token == token.lower() for token in result.pii_columns)
     assert any("Forbidden PII columns" in failure for failure in result.failures)
+    assert all(LEAKED_ADDRESS not in failure for failure in result.failures)
 
     landed = land_files(storage)
     assert landed[0]["status"] == "quarantined"
@@ -239,7 +248,8 @@ def test_retyped_wage_with_address_is_pii_rejection(tmp_path: Path) -> None:
 
     result = validate_file(key, payload, "client_hr_extract")
     assert not result.ok
-    assert "homeaddress" in result.pii_columns
+    assert result.pii_columns
+    assert all(LEAKED_ADDRESS not in failure for failure in result.failures)
     assert any("retyped" in failure for failure in result.failures)
 
     landed = land_files(storage)
@@ -325,6 +335,42 @@ def test_parquet_address_column_is_rejected(tmp_path: Path) -> None:
     _assert_metadata_only_pii_rejection(
         storage, key, file_name, landed[0]["checksum"], "client_hr_extract"
     )
+
+
+def test_headerless_csv_does_not_persist_address_values(tmp_path: Path) -> None:
+    storage = LocalStorage(tmp_path)
+    file_name = "headerless_addresses.csv"
+    key = f"landing/client_hr_extract/{file_name}"
+    leaked_street = "12 Oak Street"
+    leaked_city = "Kansas City"
+    payload = (
+        f"{leaked_street},{leaked_city},emp_northstar_mart\n"
+        f"{leaked_street},{leaked_city},{WORKER_A}\n"
+    ).encode()
+    storage.write_bytes(key, payload)
+
+    result = validate_file(key, payload, "client_hr_extract")
+    assert not result.ok
+    assert result.pii_columns
+    assert leaked_street not in result.pii_columns
+    assert leaked_city not in result.pii_columns
+    assert "street" in result.pii_columns
+    assert "city" in result.pii_columns
+
+    landed = land_files(storage)
+    assert landed[0]["status"] == "quarantined"
+    assert not storage.exists(key)
+    assert _payload_copies(storage, file_name) == []
+    persisted = []
+    for prefix in ("quarantine/", "raw/", "state/"):
+        for item in storage.list_keys(prefix):
+            persisted.append(item)
+            persisted.append(storage.read_bytes(item).decode("utf-8", errors="replace"))
+    blob = "\n".join(persisted)
+    assert leaked_street not in blob
+    assert leaked_city not in blob
+    assert "12 Oak Street" not in blob
+    assert "Kansas City" not in blob
 
 
 def test_good_contract_files_without_pii_still_land(tmp_path: Path) -> None:

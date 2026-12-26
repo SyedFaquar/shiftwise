@@ -165,45 +165,61 @@ def _compact_remainder_is_pii_suffix(remainder: str) -> bool:
     return remainder in PII_COMPACT_SUFFIXES or stripped in PII_COMPACT_SUFFIXES
 
 
-def _compact_pii_match(compact: str, compact_tokens: set[str]) -> bool:
+def _compact_pii_match(compact: str, compact_tokens: set[str]) -> str | None:
     stem = compact.rstrip("0123456789") or compact
-    if compact in compact_tokens or stem in compact_tokens:
-        return True
-    for token in compact_tokens:
+    if compact in compact_tokens:
+        return compact
+    if stem in compact_tokens:
+        return stem
+    for token in sorted(compact_tokens):
         if not token or token in PII_EXACT_ONLY_COMPACT:
             continue
         for candidate in (compact, stem):
             if candidate.startswith(token) and _compact_remainder_is_pii_suffix(
                 candidate[len(token) :]
             ):
-                return True
+                return token
             if len(token) >= 7 and candidate.endswith(token):
-                return True
+                return token
             if token in PII_SHORT_SUFFIX_TOKENS and candidate.endswith(token):
-                return True
-    return False
+                return token
+    return None
+
+
+def _matched_pii_rule(
+    column: str,
+    single_tokens: set[str],
+    compact_tokens: set[str],
+    compact_allowlist: set[str],
+) -> str | None:
+    normalized = normalize_column_name(column)
+    compact = normalized.replace("_", "")
+    if normalized in PII_ALLOWLIST or compact in compact_allowlist:
+        return None
+    if normalized in PII_EXACT or normalized in PII_TOKENS:
+        return normalized
+    parts = set(normalized.split("_"))
+    hit = parts & single_tokens
+    if hit:
+        return sorted(hit)[0]
+    underscore_hits = sorted(token for token in PII_TOKENS if "_" in token and token in normalized)
+    if underscore_hits:
+        return underscore_hits[0]
+    return _compact_pii_match(compact, compact_tokens)
 
 
 def pii_columns(columns: list[str]) -> list[str]:
     matched: list[str] = []
+    seen: set[str] = set()
     single_tokens = {token for token in PII_TOKENS if "_" not in token}
     compact_tokens = _compact_pii_tokens()
     compact_allowlist = {_compact_name(token) for token in PII_ALLOWLIST}
     for column in columns:
-        normalized = normalize_column_name(column)
-        compact = normalized.replace("_", "")
-        if normalized in PII_ALLOWLIST or compact in compact_allowlist:
-            continue
-        parts = set(normalized.split("_"))
-        if normalized in PII_EXACT or normalized in PII_TOKENS or parts & single_tokens:
-            matched.append(column)
-            continue
-        if any(token in normalized for token in PII_TOKENS if "_" in token):
-            matched.append(column)
-            continue
-        if _compact_pii_match(compact, compact_tokens):
-            matched.append(column)
-    return matched
+        rule = _matched_pii_rule(column, single_tokens, compact_tokens, compact_allowlist)
+        if rule and rule not in seen:
+            seen.add(rule)
+            matched.append(rule)
+    return sorted(matched)
 
 
 def collect_keys(columns: list[str], rows: list[dict[str, Any]]) -> list[str]:

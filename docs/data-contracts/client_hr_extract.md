@@ -32,7 +32,8 @@ Do not deliver PII columns such as `name`, `First Name`, `firstname`,
 compact aliases, prefixed or suffixed variants, and nested JSON keys. Any
 PII column is a hard rejection: the payload is deleted from `landing/` and
 is not copied to `raw/` or `quarantine/`. Only a metadata `reason.json` is
-retained.
+retained, and that record stores matched PII rule tokens rather than raw
+header strings.
 
 ## Schema change policy
 

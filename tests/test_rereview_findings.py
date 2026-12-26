@@ -111,7 +111,9 @@ def test_rereview_01_changed_and_new_rows_reach_raw(tmp_path: Path) -> None:
     ["FirstName", "PhoneNumber", "SocialSecurityNumber", "surname", "birthdate"],
 )
 def test_rereview_02_camelcase_and_alias_pii_are_rejected(column: str) -> None:
-    assert pii_columns([column]) == [column]
+    matched = pii_columns([column])
+    assert matched
+    assert column not in matched or column == column.lower()
     payload = (
         f"{HR_HEADER},{column}\nemp_northstar_mart,{WORKER_A},2024-01-15,,16.50,PA,secret\n"
     ).encode()
@@ -121,7 +123,8 @@ def test_rereview_02_camelcase_and_alias_pii_are_rejected(column: str) -> None:
         "client_hr_extract",
     )
     assert not result.ok
-    assert column in result.pii_columns
+    assert result.pii_columns
+    assert column not in result.pii_columns or column == column.lower()
 
 
 def test_rereview_02_unknown_folder_does_not_copy_payload(tmp_path: Path) -> None:

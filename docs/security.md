@@ -37,8 +37,9 @@ partial R2 configuration raises an error and does not fall back to local disk.
 If a landing file contains a PII column, including compact aliases such as
 `homeaddress`, address variants such as `Address Line 1`, and nested JSON
 keys, the pipeline writes only a metadata `reason.json` record: filename,
-checksum, timestamp, and matched column names. The original payload is deleted
-from `landing/` and is never copied to `raw/` or `quarantine/`.
+checksum, timestamp, and matched PII rule tokens. Raw header strings and
+cell values are not stored. The original payload is deleted from `landing/`
+and is never copied to `raw/` or `quarantine/`.
 
 Unrecognized folders, unparseable files, and extra non-contract columns are
 also metadata-only rejections. Those payloads are never copied into

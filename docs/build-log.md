@@ -73,3 +73,7 @@ belong in `docs/adr/`.
   other PII aliases, sniff Parquet schemas on parse failure, and added
   regression tests that require metadata-only quarantine with no raw PII
   bytes in `quarantine/` or `raw/`.
+- `pii_columns()` now returns the matched PII rule tokens rather than raw
+  header strings. A headerless CSV whose first row is treated as column
+  names can no longer write values such as `12 Oak Street` or `Kansas City`
+  into `reason.json` or `state/manifest.jsonl`.
