@@ -32,3 +32,33 @@ belong in `docs/adr/`.
 - Supabase credentials now come from the `SUPABASE_DB_URL` GitHub secret.
   `.env.example` was removed. The load workflow is manual
   (`Simulate and load Supabase`).
+
+## 2026-12-25 — Phase 2: Extract and landing
+
+- Added Terraform for the Cloudflare R2 bucket and documented `landing/`,
+  `raw/`, `quarantine/`, `exports/`, and `state/` prefixes.
+- Implemented incremental Supabase extracts with a 1-hour watermark overlap
+  and Parquet writes under `raw/supabase/`.
+- Added client HR, settlement, and payroll-deduction contracts, plus landing,
+  checksum skip, versioning, quarantine `reason.json`, and the manifest.
+- Shipped a thin BLS JOLTS quits-by-industry extractor. DOL, Indeed, and Open
+  States stay later-phase work.
+- Accepted ADR 0003: watermark overlap instead of log-based CDC. ADR 0002
+  already records the operational source schema.
+- Expanded Phase 2 tests for watermark boundaries, empty inputs, malformed
+  files, retry exhaustion, and landing version edge cases.
+- Audited tracked files for hardcoded credentials and found none. Hardened
+  `.gitignore`, added gitleaks pre-commit and CI scans, and redacted runtime
+  secrets from errors, manifests, and quarantine files.
+- Fixed pre-merge review findings: PII hard-reject and payload purge, late
+  overlap rows, logical file versioning, recoverable landing, BLS sentinels
+  and idempotency, partial R2 config errors, and stricter contract parsing.
+- Tightened landing after the latest review: delete from `landing/` only when
+  PII is detected, reject unknown columns under a strict allowlist, key
+  versions on the full path below `landing/`, catch Parquet `OSError` and
+  JSON `OverflowError`, and record a BLS `A -> B -> A` revert as a new
+  snapshot.
+- Stopped echoing cell values in contract errors, treated invalid hashed
+  IDs as metadata-only rejections, allowed previously quarantined files to
+  land after a contract update, and stopped sniffing non-data files such
+  as `README.md`.

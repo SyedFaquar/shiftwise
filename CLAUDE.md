@@ -29,12 +29,17 @@ the same rules.
 4. **Raw in R2 is append-only.** Never edit a landed object. Fixes happen in dbt.
 5. **Zero PII anywhere.** Use hashed IDs only. Do not store names, SSNs, or bank
    details, including fake values.
-6. **Secrets stay out of git.** Use GitHub Secrets. Never put credentials in the
-   repo or in notebooks.
+6. **Secrets stay out of git.** Use GitHub Secrets and environment variables.
+   Never put credentials in the repo, notebooks, logs, manifests, or quarantine
+   files. CI and pre-commit scan for leaked secrets. See `docs/security.md`.
 7. **Every app number traces back.** A displayed metric must resolve to a mart, a
    test, and a source.
 8. **Small PRs that pass CI.** Record real decisions in `docs/adr/` and incidents
    in `docs/build-log.md`.
+9. **Expand tests with every change.** Every phase and change must continuously
+   expand the test suite to cover edge cases: boundary values, empty inputs,
+   malformed data, watermark overlap and boundary conditions, missing files,
+   and network or failure retry modes. Do not leave those paths untested.
 
 ## Local commands
 
@@ -43,10 +48,12 @@ make setup     # uv sync
 make lint      # ruff check, ruff format --check, sqlfluff when .sql files exist
 make test      # pytest
 make simulate  # seeded product-data generation
+make extract   # incremental Supabase pull and thin BLS JOLTS extract
+make land      # contract-check landing files into raw or quarantine
 ```
 
-Future-phase targets (`extract`, `land`, `load`, `build`, `export`, `app`)
-print the phase that implements them until that work lands.
+Future-phase targets (`load`, `build`, `export`, `app`) print the phase that
+implements them until that work lands.
 
 ## AI commands
 

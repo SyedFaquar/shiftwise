@@ -1,0 +1,2 @@
+payroll_line_id,payroll_run_id,worker_id,employer_id,gross_pay_usd,transfer_deduction_usd,net_pay_usd
+pln_0123456789abcdef01234567,pay_0123456789abcdef01234567,wrk_0123456789abcdef01234567,emp_northstar_mart,640.00,40.00,600.00

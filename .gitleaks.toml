@@ -1,0 +1,16 @@
+title = "Shiftwise gitleaks config"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Generated local outputs and hashed operational IDs are not credentials."
+paths = [
+  '''(^|/)\.venv/''',
+  '''(^|/)simulator/output/''',
+  '''(^|/)pipeline/output/''',
+  '''(^|/)\.terraform/''',
+]
+regexes = [
+  '''(?:wrk|sft|xfr|pay|pln)_[0-9a-f]{24}''',
+]

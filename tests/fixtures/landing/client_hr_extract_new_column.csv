@@ -1,0 +1,2 @@
+employer_id,worker_id,hired_date,terminated_date,hourly_wage_usd,state,home_store
+emp_northstar_mart,wrk_0123456789abcdef01234567,2024-01-15,,16.50,PA,store_12
