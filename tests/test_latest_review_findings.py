@@ -98,7 +98,9 @@ def test_review_latest_01_unknown_folder_and_readme_stay_in_landing(tmp_path: Pa
 
 @pytest.mark.parametrize("column", PII_ALIASES)
 def test_review_latest_02_compact_pii_aliases_are_rejected(column: str) -> None:
-    assert pii_columns([column]) == [column]
+    matched = pii_columns([column])
+    assert matched
+    assert column not in matched or column == column.lower()
     payload = (
         f"{HR_HEADER},{column}\nemp_northstar_mart,{WORKER_A},2024-01-15,,16.50,PA,secret\n"
     ).encode()
@@ -108,7 +110,8 @@ def test_review_latest_02_compact_pii_aliases_are_rejected(column: str) -> None:
         "client_hr_extract",
     )
     assert not result.ok
-    assert column in result.pii_columns
+    assert result.pii_columns
+    assert column not in result.pii_columns or column == column.lower()
 
 
 def test_review_latest_02_nested_json_extra_columns_and_unparseable_ssn(

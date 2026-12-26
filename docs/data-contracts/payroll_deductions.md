@@ -29,9 +29,11 @@ events, then compute pay.
 
 Do not deliver `name`, `first_name`, `firstname`, `last_name`, `full_name`,
 `employee_name`, `worker_name`, `ssn`, `ssn1`, `social_security_number`,
-`email`, `e_mail`, `phone`, `phonenumber`, `bank_account`,
+`email`, `e_mail`, `phone`, `phonenumber`, `address`, `street_address`,
+`homeaddress`, `Address Line 1`, `city`, `zip_code`, `bank_account`,
 `routing_number`, `account_number`, or `iban`. Nested JSON keys are
-checked with the same rules.
+checked with the same rules. Compact aliases and prefixed or suffixed
+variants are normalized before matching.
 
 ## Schema change policy
 
