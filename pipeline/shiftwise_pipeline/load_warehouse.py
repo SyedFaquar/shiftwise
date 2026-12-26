@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import io
 import json
 import re
@@ -321,11 +322,45 @@ class DuckDBWarehouse:
             return 0
         self.connection.register("incoming_load", table)
         column_list = ", ".join(table.column_names)
-        self.connection.execute(
-            f"insert into raw.{table_name} ({column_list}) select {column_list} from incoming_load"
-        )
-        self.connection.unregister("incoming_load")
+        try:
+            self.connection.execute(
+                "insert into raw."
+                f"{table_name} ({column_list}) select {column_list} from incoming_load"
+            )
+        finally:
+            self.connection.unregister("incoming_load")
         return table.num_rows
+
+    def begin_transaction(self) -> None:
+        self.connection.execute("begin transaction")
+
+    def commit_transaction(self) -> None:
+        self.connection.execute("commit")
+
+    def rollback_transaction(self) -> None:
+        self.connection.execute("rollback")
+
+    def load_and_record(
+        self,
+        table_name: str,
+        table: pa.Table,
+        object_key: str,
+        file_version: str,
+        checksum: str,
+        stamp: datetime,
+        stage_name: str = "",
+    ) -> int:
+        self.ensure_table(table_name)
+        self.begin_transaction()
+        try:
+            row_count = self.load_table(table_name, table, stage_name=stage_name)
+            self.record_loaded_file(table_name, object_key, file_version, checksum, stamp)
+            self.commit_transaction()
+        except Exception:
+            with contextlib.suppress(Exception):
+                self.rollback_transaction()
+            raise
+        return row_count
 
     def file_present(self, table_name: str, object_key: str, checksum: str) -> bool:
         self.ensure_table(table_name)
@@ -405,6 +440,7 @@ class SnowflakeWarehouse:
             database=config.snowflake_database,
             schema=config.snowflake_schema,
             role=config.snowflake_role,
+            session_parameters={"TIMEZONE": "UTC"},
         )
         for table_name in RAW_TABLES:
             self.ensure_table(table_name)
@@ -434,27 +470,81 @@ class SnowflakeWarehouse:
                 f"create table if not exists {self._table_fqn(table_name)} ({column_sql})"
             )
 
+    def _stage_name(self) -> str:
+        return (
+            f"@{self.config.snowflake_database}.{self.config.snowflake_schema}."
+            f"{self.config.snowflake_stage}"
+        )
+
+    def _put_parquet(self, table: pa.Table, staged_name: str, tmp: str) -> Path:
+        parquet_path = Path(tmp) / staged_name
+        pq.write_table(table, parquet_path)
+        with self.connection.cursor() as cursor:
+            cursor.execute(
+                f"put file://{parquet_path} {self._stage_name()} auto_compress=false overwrite=true"
+            )
+        return parquet_path
+
+    def _copy_staged(self, table_name: str, staged_name: str, expected_rows: int) -> int:
+        with self.connection.cursor() as cursor:
+            cursor.execute(
+                snowflake_copy_sql(
+                    self._table_fqn(table_name),
+                    f"{self._stage_name()}/{staged_name}",
+                )
+            )
+            result_rows = cursor.fetchall() or []
+        return parse_copy_into_result(result_rows, expected_rows=expected_rows)
+
     def load_table(self, table_name: str, table: pa.Table, stage_name: str = "") -> int:
         self.ensure_table(table_name)
         if table.num_rows == 0:
             return 0
-        stage = (
-            f"@{self.config.snowflake_database}.{self.config.snowflake_schema}."
-            f"{self.config.snowflake_stage}"
-        )
         staged_name = stage_name or f"{table_name}.parquet"
         with tempfile.TemporaryDirectory() as tmp:
-            parquet_path = Path(tmp) / staged_name
-            pq.write_table(table, parquet_path)
-            with self.connection.cursor() as cursor:
-                cursor.execute(
-                    f"put file://{parquet_path} {stage} auto_compress=false overwrite=true"
-                )
-                cursor.execute(
-                    snowflake_copy_sql(self._table_fqn(table_name), f"{stage}/{staged_name}")
-                )
-                result_rows = cursor.fetchall() or []
-        return parse_copy_into_result(result_rows, expected_rows=table.num_rows)
+            self._put_parquet(table, staged_name, tmp)
+            return self._copy_staged(table_name, staged_name, table.num_rows)
+
+    def begin_transaction(self) -> None:
+        with self.connection.cursor() as cursor:
+            cursor.execute("begin")
+
+    def commit_transaction(self) -> None:
+        with self.connection.cursor() as cursor:
+            cursor.execute("commit")
+
+    def rollback_transaction(self) -> None:
+        with self.connection.cursor() as cursor:
+            cursor.execute("rollback")
+
+    def load_and_record(
+        self,
+        table_name: str,
+        table: pa.Table,
+        object_key: str,
+        file_version: str,
+        checksum: str,
+        stamp: datetime,
+        stage_name: str = "",
+    ) -> int:
+        self.ensure_table(table_name)
+        staged_name = stage_name or f"{table_name}.parquet"
+        with tempfile.TemporaryDirectory() as tmp:
+            if table.num_rows:
+                # PUT is not transactional; stage the file before BEGIN.
+                self._put_parquet(table, staged_name, tmp)
+            self.begin_transaction()
+            try:
+                row_count = 0
+                if table.num_rows:
+                    row_count = self._copy_staged(table_name, staged_name, table.num_rows)
+                self.record_loaded_file(table_name, object_key, file_version, checksum, stamp)
+                self.commit_transaction()
+            except Exception:
+                with contextlib.suppress(Exception):
+                    self.rollback_transaction()
+                raise
+        return row_count
 
     def file_present(self, table_name: str, object_key: str, checksum: str) -> bool:
         self.ensure_table(table_name)
@@ -589,9 +679,27 @@ def load_warehouse(
             data = backend.read_bytes(key)
             checksum = sha256_bytes(data)
             manifest_key = (resolved.warehouse_target, raw.object_key, checksum)
-            if manifest_key in already_loaded and target.file_present(
-                raw.table_name, raw.object_key, checksum
-            ):
+            if target.file_present(raw.table_name, raw.object_key, checksum):
+                if manifest_key not in already_loaded:
+                    try:
+                        reconciled_rows = len(read_raw_rows(raw, data))
+                    except Exception:
+                        reconciled_rows = 0
+                    record = append_load_record(
+                        backend,
+                        {
+                            "object_key": raw.object_key,
+                            "file_name": raw.object_key,
+                            "file_version": raw.file_version,
+                            "checksum": checksum,
+                            "table_name": raw.table_name,
+                            "row_count": reconciled_rows,
+                            "status": "loaded",
+                            "loaded_at": stamp.isoformat(),
+                            "target": resolved.warehouse_target,
+                        },
+                    )
+                    already_loaded[manifest_key] = record
                 skipped_count += 1
                 results.append(
                     {
@@ -606,17 +714,14 @@ def load_warehouse(
             try:
                 rows = read_raw_rows(raw, data)
                 table = rows_to_load_table(raw.table_name, rows, raw, checksum, stamp)
-                row_count = target.load_table(
+                row_count = target.load_and_record(
                     raw.table_name,
                     table,
-                    stage_name=snowflake_stage_object_name(raw.object_key, checksum),
-                )
-                target.record_loaded_file(
-                    raw.table_name,
                     raw.object_key,
                     raw.file_version,
                     checksum,
                     stamp,
+                    stage_name=snowflake_stage_object_name(raw.object_key, checksum),
                 )
             except Exception as exc:
                 failed.append(raw.object_key)

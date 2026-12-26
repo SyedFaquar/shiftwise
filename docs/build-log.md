@@ -101,3 +101,7 @@ belong in `docs/adr/`.
 - Fixed the final pre-merge findings: logical-file versioning, extract-time
   freshness split by Supabase and BLS, DuckDB offset timestamps, and
   `nulls last` ordering for undated files.
+- Fixed two targeted pre-merge findings: Snowflake timestamps with a space
+  before the offset now parse as timezone-aware, loader sessions force UTC,
+  and raw-row inserts commit with `loaded_files` so an interrupted load
+  cannot duplicate rows.

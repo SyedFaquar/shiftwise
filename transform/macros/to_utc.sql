@@ -1,6 +1,6 @@
 {% macro to_utc(column_name) %}
     {%- set as_text = "cast(" ~ column_name ~ " as " ~ dbt.type_string() ~ ")" -%}
-    {%- set offset_pattern = ":[0-9]{2}(\\.[0-9]+)?(Z|[+-][0-9]{2}(:?[0-9]{2})?)$" -%}
+    {%- set offset_pattern = ":[0-9]{2}([.][0-9]+)? ?(Z|[+-][0-9]{2}(:?[0-9]{2})?)$" -%}
     {%- if target.type == "snowflake" -%}
         case
             when {{ as_text }} is null then null
