@@ -25,11 +25,15 @@ no person names, SSNs, or bank details.
 Do not deliver PII columns such as `name`, `First Name`, `firstname`,
 `ssn`, `ssn1`, `email_address`, `e_mail`, `phone`, `phonenumber`,
 `date_of_birth`, `dateofbirth`, `middle_name`, `legal_name`, `address`,
+`street_address`, `home_address`, `homeaddress`, `mailing_address`,
+`Address Line 1`, `addr`, `city`, `zip`, `zip_code`, `postal_code`,
 `bank_account`, `routing_number`, `iban`, `tax_id`, `passport`, or
 `drivers_license`. Column names are normalized before matching, including
-compact aliases and nested JSON keys. Any PII column is a hard rejection:
-the payload is deleted from `landing/` and is not copied to `raw/` or
-`quarantine/`. Only a metadata `reason.json` is retained.
+compact aliases, prefixed or suffixed variants, and nested JSON keys. Any
+PII column is a hard rejection: the payload is deleted from `landing/` and
+is not copied to `raw/` or `quarantine/`. Only a metadata `reason.json` is
+retained, and that record stores matched PII rule tokens rather than raw
+header strings.
 
 ## Schema change policy
 

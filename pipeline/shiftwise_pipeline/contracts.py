@@ -43,10 +43,16 @@ PII_TOKENS = {
     "address",
     "street",
     "street_address",
+    "addr",
+    "city",
     "zip",
     "zip_code",
     "postal",
     "postal_code",
+    "postcode",
+    "post_code",
+    "apartment",
+    "residence",
     "bank_account",
     "routing",
     "routing_number",
@@ -74,6 +80,38 @@ PII_COMPACT_ALIASES = {
     "dateofbirth",
     "email",
     "ssn",
+    "homeaddress",
+    "homecity",
+    "mailingaddress",
+    "streetaddress",
+    "residentialaddress",
+    "physicaladdress",
+    "fulladdress",
+    "addressline1",
+    "addressline2",
+    "homeaddr",
+    "mailingaddr",
+    "streetname",
+    "telephone",
+    "cellphone",
+    "ssnnumber",
+    "passportnumber",
+    "socialsecurityno",
+}
+# "name" is exact-only so columns such as file_name stay non-PII.
+PII_EXACT_ONLY_COMPACT = {"name"}
+# These short tokens are uncommon as English suffixes, so suffix matching is safe.
+PII_SHORT_SUFFIX_TOKENS = {"ssn", "dob", "zip"}
+PII_COMPACT_SUFFIXES = {
+    "number",
+    "no",
+    "num",
+    "code",
+    "id",
+    "nbr",
+    "line",
+    "line1",
+    "line2",
 }
 _CAMEL_BOUNDARY = re.compile(r"([a-z0-9])([A-Z])")
 _CAMEL_ACRONYM = re.compile(r"([A-Z]+)([A-Z][a-z])")
@@ -120,33 +158,68 @@ def _compact_pii_tokens() -> set[str]:
     return tokens
 
 
+def _compact_remainder_is_pii_suffix(remainder: str) -> bool:
+    if remainder == "" or remainder.isdigit():
+        return True
+    stripped = remainder.rstrip("0123456789")
+    return remainder in PII_COMPACT_SUFFIXES or stripped in PII_COMPACT_SUFFIXES
+
+
+def _compact_pii_match(compact: str, compact_tokens: set[str]) -> str | None:
+    stem = compact.rstrip("0123456789") or compact
+    if compact in compact_tokens:
+        return compact
+    if stem in compact_tokens:
+        return stem
+    for token in sorted(compact_tokens):
+        if not token or token in PII_EXACT_ONLY_COMPACT:
+            continue
+        for candidate in (compact, stem):
+            if candidate.startswith(token) and _compact_remainder_is_pii_suffix(
+                candidate[len(token) :]
+            ):
+                return token
+            if len(token) >= 7 and candidate.endswith(token):
+                return token
+            if token in PII_SHORT_SUFFIX_TOKENS and candidate.endswith(token):
+                return token
+    return None
+
+
+def _matched_pii_rule(
+    column: str,
+    single_tokens: set[str],
+    compact_tokens: set[str],
+    compact_allowlist: set[str],
+) -> str | None:
+    normalized = normalize_column_name(column)
+    compact = normalized.replace("_", "")
+    if normalized in PII_ALLOWLIST or compact in compact_allowlist:
+        return None
+    if normalized in PII_EXACT or normalized in PII_TOKENS:
+        return normalized
+    parts = set(normalized.split("_"))
+    hit = parts & single_tokens
+    if hit:
+        return sorted(hit)[0]
+    underscore_hits = sorted(token for token in PII_TOKENS if "_" in token and token in normalized)
+    if underscore_hits:
+        return underscore_hits[0]
+    return _compact_pii_match(compact, compact_tokens)
+
+
 def pii_columns(columns: list[str]) -> list[str]:
     matched: list[str] = []
+    seen: set[str] = set()
     single_tokens = {token for token in PII_TOKENS if "_" not in token}
     compact_tokens = _compact_pii_tokens()
     compact_allowlist = {_compact_name(token) for token in PII_ALLOWLIST}
     for column in columns:
-        normalized = normalize_column_name(column)
-        compact = normalized.replace("_", "")
-        if normalized in PII_ALLOWLIST or compact in compact_allowlist:
-            continue
-        parts = set(normalized.split("_"))
-        if normalized in PII_EXACT or normalized in PII_TOKENS or parts & single_tokens:
-            matched.append(column)
-            continue
-        if any(token in normalized for token in PII_TOKENS if "_" in token):
-            matched.append(column)
-            continue
-        if compact in compact_tokens:
-            matched.append(column)
-            continue
-        if any(
-            compact.startswith(token) and compact[len(token) :].isdigit()
-            for token in compact_tokens
-            if token
-        ):
-            matched.append(column)
-    return matched
+        rule = _matched_pii_rule(column, single_tokens, compact_tokens, compact_allowlist)
+        if rule and rule not in seen:
+            seen.add(rule)
+            matched.append(rule)
+    return sorted(matched)
 
 
 def collect_keys(columns: list[str], rows: list[dict[str, Any]]) -> list[str]:
@@ -578,7 +651,12 @@ def sniff_header_columns(file_name: str, data: bytes) -> list[str]:
     if suffix not in SNIFFABLE_SUFFIXES:
         return []
     if suffix == ".parquet":
-        return []
+        try:
+            import pyarrow.parquet as pq
+
+            return list(pq.read_schema(io.BytesIO(data)).names)
+        except Exception:
+            return []
     text = None
     for encoding in ("utf-8-sig", "latin-1"):
         try:

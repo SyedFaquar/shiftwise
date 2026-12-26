@@ -62,3 +62,18 @@ belong in `docs/adr/`.
   IDs as metadata-only rejections, allowed previously quarantined files to
   land after a contract update, and stopped sniffing non-data files such
   as `README.md`.
+
+## 2026-12-26 — Address PII leak in file landing
+
+- PR #3 merged with incomplete address-column detection. Exact `address`
+  headers were rejected, but compact or abbreviated forms such as
+  `homeaddress`, `addressline1`, `addr`, and `city` were treated as ordinary
+  extra columns. Those files stayed in `landing/` with raw address values.
+- Tightened column matching for compact, prefixed, and suffixed address and
+  other PII aliases, sniff Parquet schemas on parse failure, and added
+  regression tests that require metadata-only quarantine with no raw PII
+  bytes in `quarantine/` or `raw/`.
+- `pii_columns()` now returns the matched PII rule tokens rather than raw
+  header strings. A headerless CSV whose first row is treated as column
+  names can no longer write values such as `12 Oak Street` or `Kansas City`
+  into `reason.json` or `state/manifest.jsonl`.
