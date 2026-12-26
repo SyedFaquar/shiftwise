@@ -1,0 +1,33 @@
+version: 2
+
+models:
+  - name: fct_payroll_deductions
+    description: >
+      One row = one deduction line. Negative and short deduction amounts are
+      legitimate payroll recovery events and are retained.
+    columns:
+      - name: deduction_id
+        tests:
+          - not_null
+          - unique
+      - name: payroll_line_id
+        tests:
+          - not_null
+          - unique
+      - name: pay_period_id
+        tests:
+          - not_null
+      - name: worker_id
+        tests:
+          - not_null
+      - name: employer_id
+        tests:
+          - not_null
+      - name: deduction_amount_usd
+        tests:
+          - not_null
+    tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns:
+              - deduction_id

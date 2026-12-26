@@ -1,0 +1,34 @@
+version: 2
+
+models:
+  - name: rpt_md_ewa_annual
+    description: >
+      One row = one report line for one period. Maryland earned-wage annual
+      metrics as of the dbt as_of variable for Maryland-resident consumers.
+    columns:
+      - name: period_start
+        tests:
+          - not_null
+      - name: period_end
+        tests:
+          - not_null
+      - name: as_of_date
+        tests:
+          - not_null
+      - name: report_field
+        tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('report_fields_md')
+                field: report_field
+      - name: metric_value
+        tests:
+          - not_null
+    tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns:
+              - period_start
+              - period_end
+              - report_field

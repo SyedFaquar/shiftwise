@@ -41,7 +41,7 @@ load:
 
 build:
 	cd transform && DBT_PROFILES_DIR=. $(UV) run dbt deps --project-dir . --profiles-dir .
-	cd transform && DBT_PROFILES_DIR=. $(UV) run dbt build --select staging --project-dir . --profiles-dir . --target $${DBT_TARGET:-dev}
+	cd transform && DBT_PROFILES_DIR=. $(UV) run dbt build --project-dir . --profiles-dir . --target $${DBT_TARGET:-dev}
 	cd transform && DBT_PROFILES_DIR=. $(UV) run dbt source freshness --project-dir . --profiles-dir . --target $${DBT_TARGET:-dev}
 
 export:

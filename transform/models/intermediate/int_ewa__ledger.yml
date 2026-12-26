@@ -1,0 +1,32 @@
+version: 2
+
+models:
+  - name: int_ewa__ledger
+    description: >
+      One row = one transfer. Matches each transfer to its deduction and latest
+      settlement lines and assigns settled, short, unmatched, or reversed.
+    columns:
+      - name: transfer_id
+        tests:
+          - not_null
+          - unique
+      - name: worker_id
+        tests:
+          - not_null
+      - name: employer_id
+        tests:
+          - not_null
+      - name: transfer_amount_usd
+        tests:
+          - not_null
+      - name: ledger_status
+        tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ["settled", "short", "unmatched", "reversed"]
+    tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns:
+              - transfer_id

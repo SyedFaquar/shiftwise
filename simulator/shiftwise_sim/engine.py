@@ -20,6 +20,7 @@ from shiftwise_sim.constants import (
 )
 from shiftwise_sim.defects import plant_defects
 from shiftwise_sim.ids import hashed_id
+from shiftwise_sim.landing_files import plant_settlement_defects, write_landing_files
 from shiftwise_sim.writer import write_checksums, write_jsonl
 
 OPERATIONAL_TABLES = (
@@ -440,8 +441,14 @@ def run_simulation(
         )
 
     defects = plant_defects(extract_dir, seed=config.seed)
+    landing_paths = write_landing_files(config.output_dir, tables)
+    settlement_defects, defect_paths = plant_settlement_defects(config.output_dir)
+    defects.extend(settlement_defects)
+    relative_paths.extend(landing_paths)
+    relative_paths.extend(defect_paths)
     defect_relative = "extract/defects_manifest.jsonl"
     row_counts["defects_manifest"] = write_jsonl(config.output_dir / defect_relative, defects)
+    row_counts["settlement_defects"] = len(settlement_defects)
     relative_paths.append(defect_relative)
     for table_name in OPERATIONAL_TABLES:
         relative_paths.append(f"extract/{table_name}.jsonl")

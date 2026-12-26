@@ -1,0 +1,21 @@
+version: 2
+
+models:
+  - name: dim_date
+    description: "One row = one calendar day"
+    columns:
+      - name: date_day
+        tests:
+          - not_null
+          - unique
+      - name: year_number
+        tests:
+          - not_null
+      - name: month_number
+        tests:
+          - not_null
+    tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns:
+              - date_day

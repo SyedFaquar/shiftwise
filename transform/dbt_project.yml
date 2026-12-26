@@ -1,5 +1,5 @@
 name: shiftwise
-version: "0.3.0"
+version: "0.4.0"
 config-version: 2
 
 profile: shiftwise
@@ -14,8 +14,32 @@ clean-targets:
   - target
   - dbt_packages
 
+vars:
+  as_of: "2026-07-01"
+  md_report_period_start: "2025-10-01"
+  md_report_period_end: "2026-04-30"
+
 models:
   shiftwise:
     staging:
       +schema: staging
       +materialized: view
+    intermediate:
+      +schema: intermediate
+      +materialized: table
+    marts:
+      +schema: marts
+      +materialized: table
+    reports:
+      +schema: reports
+      +materialized: table
+
+seeds:
+  shiftwise:
+    +schema: reports
+    report_fields_md:
+      +column_types:
+        report_field: varchar
+        definition: varchar
+        maryland_reference: varchar
+        advisory_url: varchar

@@ -1,0 +1,49 @@
+version: 2
+
+models:
+  - name: mart_reconciliation
+    description: >
+      One row = one pay period × employer × settlement file version. Compares
+      transfers paid, payroll deducted, settlement totals, still owed, and
+      whether the settlement file is the latest version.
+    columns:
+      - name: pay_period_id
+        tests:
+          - not_null
+      - name: employer_id
+        tests:
+          - not_null
+      - name: logical_file
+        tests:
+          - not_null
+      - name: file_version
+        tests:
+          - not_null
+      - name: transfers_paid_usd
+        tests:
+          - not_null
+      - name: deducted_usd
+        tests:
+          - not_null
+      - name: still_owed_usd
+        tests:
+          - not_null
+      - name: difference_usd
+        tests:
+          - not_null
+      - name: reconciliation_status
+        tests:
+          - accepted_values:
+              arguments:
+                values: ["balanced", "break"]
+      - name: is_latest_file_version
+        tests:
+          - not_null
+    tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns:
+              - pay_period_id
+              - employer_id
+              - logical_file
+              - file_version

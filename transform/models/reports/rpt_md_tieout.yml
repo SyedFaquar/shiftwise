@@ -1,0 +1,32 @@
+version: 2
+
+models:
+  - name: rpt_md_tieout
+    description: >
+      One row = one tie-out check comparing Maryland report totals to
+      int_ewa__ledger and latest fct_settlements.
+    columns:
+      - name: check_name
+        tests:
+          - not_null
+          - unique
+      - name: left_value
+        tests:
+          - not_null
+      - name: right_value
+        tests:
+          - not_null
+      - name: passed
+        tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [true]
+    tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns:
+              - check_name
+      - dbt_utils.expression_is_true:
+          arguments:
+            expression: "passed"

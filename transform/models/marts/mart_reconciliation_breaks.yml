@@ -1,0 +1,34 @@
+version: 2
+
+models:
+  - name: mart_reconciliation_breaks
+    description: "One row = one transfer × file version behind a reconciliation break"
+    columns:
+      - name: transfer_id
+        tests:
+          - not_null
+      - name: employer_id
+        tests:
+          - not_null
+      - name: file_name
+        tests:
+          - not_null
+      - name: file_version
+        tests:
+          - not_null
+      - name: break_reason
+        tests:
+          - accepted_values:
+              arguments:
+                values:
+                  - missing_settlement
+                  - short_settlement
+                  - over_settlement
+                  - amount_mismatch
+    tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns:
+              - transfer_id
+              - file_name
+              - file_version

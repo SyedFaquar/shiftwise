@@ -118,6 +118,8 @@ def test_planted_defects_are_manifested(tmp_path: Path) -> None:
         "null_worker_id",
         "orphan_worker",
         "net_pay_mismatch",
+        "missing_settlement",
+        "short_settlement",
     }
 
     extract_shifts = read_jsonl(result.output_dir / "extract" / "shifts.jsonl")
