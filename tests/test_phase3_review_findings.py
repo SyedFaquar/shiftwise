@@ -218,7 +218,8 @@ def test_review_5_freshness_uses_heartbeat_and_allows_empty_file_sources(
         [old],
     )
     warehouse.connection.execute("delete from raw.pipeline_heartbeat")
-    warehouse.record_heartbeat(datetime.now(UTC))
+    warehouse.record_heartbeat(datetime.now(UTC), job_name="supabase")
+    warehouse.record_heartbeat(datetime.now(UTC), job_name="bls")
     warehouse.close()
     _build_staging(config.duckdb_path)
     freshness = _run_dbt(["source", "freshness"], config.duckdb_path)

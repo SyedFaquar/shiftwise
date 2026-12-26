@@ -16,7 +16,7 @@ import pyarrow.parquet as pq
 
 from shiftwise_pipeline.config import PipelineConfig, load_pipeline_config
 from shiftwise_pipeline.contracts import read_tabular_bytes
-from shiftwise_pipeline.heartbeat import heartbeat_timestamp, record_load_heartbeat
+from shiftwise_pipeline.heartbeat import EXTRACT_JOBS, extract_heartbeat_timestamp
 from shiftwise_pipeline.load_manifest import (
     append_load_record,
     load_load_manifest,
@@ -303,6 +303,11 @@ class DuckDBWarehouse:
             "create table if not exists raw.pipeline_heartbeat ("
             "job_name varchar, status varchar, _loaded_at timestamptz)"
         )
+        self.connection.execute(
+            "create table if not exists raw.loaded_files ("
+            "table_name varchar, file_name varchar, file_version varchar, "
+            "file_checksum varchar, _loaded_at timestamptz)"
+        )
 
     def ensure_table(self, table_name: str) -> None:
         columns = list(TABLE_COLUMNS[table_name]) + list(METADATA_COLUMNS)
@@ -325,12 +330,32 @@ class DuckDBWarehouse:
     def file_present(self, table_name: str, object_key: str, checksum: str) -> bool:
         self.ensure_table(table_name)
         count = self.connection.execute(
+            "select count(*) from raw.loaded_files "
+            "where table_name = ? and file_name = ? and file_checksum = ?",
+            [table_name, object_key, checksum],
+        ).fetchone()[0]
+        if int(count) > 0:
+            return True
+        count = self.connection.execute(
             f"select count(*) from raw.{table_name} where _file_name = ? and _file_checksum = ?",
             [object_key, checksum],
         ).fetchone()[0]
         return int(count) > 0
 
-    def record_heartbeat(self, stamp: datetime) -> None:
+    def record_loaded_file(
+        self,
+        table_name: str,
+        object_key: str,
+        file_version: str,
+        checksum: str,
+        stamp: datetime,
+    ) -> None:
+        self.connection.execute(
+            "insert into raw.loaded_files values (?, ?, ?, ?, ?)",
+            [table_name, object_key, file_version, checksum, stamp.astimezone(UTC)],
+        )
+
+    def record_heartbeat(self, stamp: datetime, job_name: str = "supabase") -> None:
         self.connection.execute("create schema if not exists raw")
         self.connection.execute(
             "create table if not exists raw.pipeline_heartbeat ("
@@ -338,7 +363,7 @@ class DuckDBWarehouse:
         )
         self.connection.execute(
             "insert into raw.pipeline_heartbeat values (?, ?, ?)",
-            ["load", "success", stamp.astimezone(UTC)],
+            [job_name, "success", stamp.astimezone(UTC)],
         )
 
     def close(self) -> None:
@@ -383,6 +408,18 @@ class SnowflakeWarehouse:
         )
         for table_name in RAW_TABLES:
             self.ensure_table(table_name)
+        with self.connection.cursor() as cursor:
+            cursor.execute(
+                "create table if not exists "
+                f"{self.config.snowflake_database}.{self.config.snowflake_schema}."
+                "LOADED_FILES (table_name varchar, file_name varchar, file_version varchar, "
+                "file_checksum varchar, _loaded_at timestamp_tz)"
+            )
+            cursor.execute(
+                "create table if not exists "
+                f"{self.config.snowflake_database}.{self.config.snowflake_schema}."
+                "PIPELINE_HEARTBEAT (job_name varchar, status varchar, _loaded_at timestamp_tz)"
+            )
 
     def _table_fqn(self, table_name: str) -> str:
         return (
@@ -421,7 +458,18 @@ class SnowflakeWarehouse:
 
     def file_present(self, table_name: str, object_key: str, checksum: str) -> bool:
         self.ensure_table(table_name)
+        loaded_files = (
+            f"{self.config.snowflake_database}.{self.config.snowflake_schema}.LOADED_FILES"
+        )
         with self.connection.cursor() as cursor:
+            cursor.execute(
+                f"select count(*) from {loaded_files} "
+                "where table_name = %s and file_name = %s and file_checksum = %s",
+                (table_name, object_key, checksum),
+            )
+            row = cursor.fetchone()
+            if row and int(row[0]) > 0:
+                return True
             cursor.execute(
                 f"select count(*) from {self._table_fqn(table_name)} "
                 "where _file_name = %s and _file_checksum = %s",
@@ -430,18 +478,37 @@ class SnowflakeWarehouse:
             row = cursor.fetchone()
         return bool(row and int(row[0]) > 0)
 
-    def record_heartbeat(self, stamp: datetime) -> None:
+    def record_loaded_file(
+        self,
+        table_name: str,
+        object_key: str,
+        file_version: str,
+        checksum: str,
+        stamp: datetime,
+    ) -> None:
+        loaded_files = (
+            f"{self.config.snowflake_database}.{self.config.snowflake_schema}.LOADED_FILES"
+        )
         with self.connection.cursor() as cursor:
             cursor.execute(
-                "create table if not exists "
-                f"{self.config.snowflake_database}.{self.config.snowflake_schema}."
-                "PIPELINE_HEARTBEAT (job_name varchar, status varchar, _loaded_at timestamp_tz)"
+                f"insert into {loaded_files} "
+                "(table_name, file_name, file_version, file_checksum, _loaded_at) "
+                "values (%s, %s, %s, %s, %s)",
+                (table_name, object_key, file_version, checksum, stamp.astimezone(UTC).isoformat()),
+            )
+
+    def record_heartbeat(self, stamp: datetime, job_name: str = "supabase") -> None:
+        heartbeat = (
+            f"{self.config.snowflake_database}.{self.config.snowflake_schema}.PIPELINE_HEARTBEAT"
+        )
+        with self.connection.cursor() as cursor:
+            cursor.execute(
+                f"create table if not exists {heartbeat} "
+                "(job_name varchar, status varchar, _loaded_at timestamp_tz)"
             )
             cursor.execute(
-                "insert into "
-                f"{self.config.snowflake_database}.{self.config.snowflake_schema}."
-                "PIPELINE_HEARTBEAT (job_name, status, _loaded_at) values (%s, %s, %s)",
-                ("load", "success", stamp.astimezone(UTC).isoformat()),
+                f"insert into {heartbeat} (job_name, status, _loaded_at) values (%s, %s, %s)",
+                (job_name, "success", stamp.astimezone(UTC).isoformat()),
             )
 
     def close(self) -> None:
@@ -544,6 +611,13 @@ def load_warehouse(
                     table,
                     stage_name=snowflake_stage_object_name(raw.object_key, checksum),
                 )
+                target.record_loaded_file(
+                    raw.table_name,
+                    raw.object_key,
+                    raw.file_version,
+                    checksum,
+                    stamp,
+                )
             except Exception as exc:
                 failed.append(raw.object_key)
                 record = append_load_record(
@@ -581,11 +655,10 @@ def load_warehouse(
             loaded_count += 1
             results.append(record)
         if not failed:
-            heartbeat_at = heartbeat_timestamp(backend, stamp)
-            if stamp > heartbeat_at:
-                heartbeat_at = stamp
-            record_load_heartbeat(backend, heartbeat_at)
-            target.record_heartbeat(heartbeat_at)
+            for job_name in EXTRACT_JOBS:
+                extract_at = extract_heartbeat_timestamp(backend, job_name)
+                if extract_at is not None:
+                    target.record_heartbeat(extract_at, job_name=job_name)
     finally:
         if owns_warehouse:
             target.close()

@@ -28,11 +28,11 @@ def main() -> None:
         if args.command in {"extract", "extract-supabase"}:
             supabase_results = extract_supabase(storage=storage)
             print(json.dumps({"supabase": supabase_results}, indent=2, default=str))
+            record_extract_heartbeat(storage, "supabase")
         if args.command in {"extract", "extract-bls"}:
             bls_result = extract_bls(storage=storage)
             print(json.dumps({"bls": bls_result}, indent=2, default=str))
-        if args.command in {"extract", "extract-supabase", "extract-bls"}:
-            record_extract_heartbeat(storage)
+            record_extract_heartbeat(storage, "bls")
         if args.command == "land":
             land_results = land_files(storage=storage)
             print(json.dumps({"land": land_results}, indent=2, default=str))

@@ -7,44 +7,46 @@ sources:
     database: "{{ env_var('SNOWFLAKE_DATABASE', 'SHIFTWISE') if target.type == 'snowflake' else target.database }}"
     tables:
       - name: pipeline_heartbeat
-        description: Successful extract and load heartbeat used for operational freshness.
+        description: Successful extract heartbeats used for operational freshness.
         loaded_at_field: _loaded_at
         freshness:
           warn_after: {count: 26, period: hour}
           error_after: {count: 50, period: hour}
+      - name: loaded_files
+        description: One row = one raw object loaded into the warehouse, including empty files.
       - name: employers
         description: Operational employer extracts.
-        loaded_at_query: "select max(_loaded_at) from {{ source('raw', 'pipeline_heartbeat') }}"
+        loaded_at_query: "select max(_loaded_at) from {{ source('raw', 'pipeline_heartbeat') }} where job_name = 'supabase'"
         freshness:
           warn_after: {count: 26, period: hour}
           error_after: {count: 50, period: hour}
       - name: workers
         description: Operational worker extracts.
-        loaded_at_query: "select max(_loaded_at) from {{ source('raw', 'pipeline_heartbeat') }}"
+        loaded_at_query: "select max(_loaded_at) from {{ source('raw', 'pipeline_heartbeat') }} where job_name = 'supabase'"
         freshness:
           warn_after: {count: 26, period: hour}
           error_after: {count: 50, period: hour}
       - name: shifts
         description: Operational shift extracts.
-        loaded_at_query: "select max(_loaded_at) from {{ source('raw', 'pipeline_heartbeat') }}"
+        loaded_at_query: "select max(_loaded_at) from {{ source('raw', 'pipeline_heartbeat') }} where job_name = 'supabase'"
         freshness:
           warn_after: {count: 26, period: hour}
           error_after: {count: 50, period: hour}
       - name: transfers
         description: Operational transfer extracts.
-        loaded_at_query: "select max(_loaded_at) from {{ source('raw', 'pipeline_heartbeat') }}"
+        loaded_at_query: "select max(_loaded_at) from {{ source('raw', 'pipeline_heartbeat') }} where job_name = 'supabase'"
         freshness:
           warn_after: {count: 26, period: hour}
           error_after: {count: 50, period: hour}
       - name: payroll_runs
         description: Operational payroll run extracts.
-        loaded_at_query: "select max(_loaded_at) from {{ source('raw', 'pipeline_heartbeat') }}"
+        loaded_at_query: "select max(_loaded_at) from {{ source('raw', 'pipeline_heartbeat') }} where job_name = 'supabase'"
         freshness:
           warn_after: {count: 26, period: hour}
           error_after: {count: 50, period: hour}
       - name: payroll_lines
         description: Operational payroll line extracts.
-        loaded_at_query: "select max(_loaded_at) from {{ source('raw', 'pipeline_heartbeat') }}"
+        loaded_at_query: "select max(_loaded_at) from {{ source('raw', 'pipeline_heartbeat') }} where job_name = 'supabase'"
         freshness:
           warn_after: {count: 26, period: hour}
           error_after: {count: 50, period: hour}
@@ -68,6 +70,6 @@ sources:
           error_after: {count: 10, period: day}
       - name: bls_jolts
         description: Monthly BLS JOLTS quits-by-industry extracts.
-        loaded_at_field: _loaded_at
+        loaded_at_query: "select max(_loaded_at) from {{ source('raw', 'pipeline_heartbeat') }} where job_name = 'bls'"
         freshness:
           warn_after: {count: 40, period: day}

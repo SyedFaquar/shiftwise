@@ -83,3 +83,6 @@ belong in `docs/adr/`.
   period and numeric versions, dropped-row handling, extract heartbeats,
   landed JSON objects, naive UTC timestamps, full raw object keys, and
   Snowflake `COPY INTO` safeguards.
+- Fixed the final pre-merge findings: logical-file versioning, extract-time
+  freshness split by Supabase and BLS, DuckDB offset timestamps, and
+  `nulls last` ordering for undated files.
