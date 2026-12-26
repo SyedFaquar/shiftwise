@@ -51,7 +51,7 @@ make simulate  # seeded product-data generation
 make extract   # incremental Supabase pull and thin BLS JOLTS extract
 make land      # contract-check landing files into raw or quarantine
 make load      # load raw objects into DuckDB or Snowflake
-make build     # dbt staging models and source freshness
+make build     # dbt models, seeds, tests, and source freshness
 ```
 
 Future-phase targets (`export`, `app`) print the phase that implements them

@@ -110,3 +110,27 @@ belong in `docs/adr/`.
   staging models.
 - Moved source `freshness` and loaded-at settings under `config` so dbt 1.12
   builds without `PropertyMovedToConfigDeprecation` warnings.
+
+## 2026-12-26 — Phase 4a/4b: Money models, reconciliation, and Maryland report
+
+- Added conformed `dim_employer`, `dim_pay_period`, and `dim_date` models,
+  incremental `fct_ewa_transfers`, payroll deduction and settlement facts,
+  and `int_ewa__ledger`.
+- Added `mart_reconciliation` and `mart_reconciliation_breaks`. A non-zero
+  difference on the latest settlement file version fails the build; the same
+  difference on an earlier version only warns.
+- Documented the running-balance grain trap (`$50` + `$80` + `$60` ≠ `$190`)
+  and added a singular test that still-owed equals transfers minus deductions.
+- Added the Maryland annual EWA report, field seed, tie-out checks, and ADR
+  0005 for the advisory date conflict.
+- Simulator now writes clean settlement and payroll-deduction landing files
+  and plants settlement defects on selected v1 files.
+- Pre-merge review fixes: incremental transfer merges catch late reversals and
+  late payroll runs; missing past-due settlement files fail reconciliation;
+  breaks cover unknown and reversed-still-settled lines; `as_of` no longer
+  leaks future reversals; deduction files are authoritative for a payroll run.
+- Second review pass: settlement snapshots resolve each logical file's own
+  version, reconciliation uses `reconciliation_as_of` instead of the Maryland
+  report `as_of`, and unmapped or wrong-period settlement lines emit breaks.
+- Third review pass: logical-file versions are global, so a `v2` correction
+  that removes or moves a settlement line replaces the earlier period snapshot.

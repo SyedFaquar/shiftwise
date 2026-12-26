@@ -1,0 +1,55 @@
+version: 2
+
+models:
+  - name: fct_ewa_transfers
+    description: "One row = one transfer"
+    columns:
+      - name: transfer_id
+        tests:
+          - not_null
+          - unique
+      - name: worker_id
+        tests:
+          - not_null
+      - name: employer_id
+        tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_employer')
+                field: employer_id
+      - name: transfer_ts
+        tests:
+          - not_null
+      - name: transfer_date
+        tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_date')
+                field: date_day
+      - name: pay_period_id
+        tests:
+          - relationships:
+              arguments:
+                to: ref('dim_pay_period')
+                field: pay_period_id
+      - name: amount_usd
+        tests:
+          - not_null
+      - name: fee_usd
+        tests:
+          - not_null
+      - name: status
+        tests:
+          - accepted_values:
+              arguments:
+                values: ["settled", "reversed"]
+      - name: updated_at
+        tests:
+          - not_null
+    tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns:
+              - transfer_id

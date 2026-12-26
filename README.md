@@ -57,7 +57,8 @@ quits into local storage or Cloudflare R2. `make land` validates files in
 unparseable, unknown-folder, and extra-column rejections keep only metadata
 `reason.json`. `make load` copies new `raw/` objects into DuckDB by default,
 or into Snowflake when key-pair variables are set. `make build` runs
-`dbt build --select staging` and source freshness. Supabase loads use the
+`dbt build` for staging, money models, reconciliation marts, and the
+Maryland annual report, then source freshness. Supabase loads use the
 `SUPABASE_DB_URL` GitHub secret through the **Simulate and load Supabase**
 workflow. R2 access uses `R2_BUCKET`, `R2_ACCESS_KEY_ID`,
 `R2_SECRET_ACCESS_KEY`, and either `R2_ACCOUNT_ID` or `R2_ENDPOINT_URL`.
@@ -79,7 +80,18 @@ infra/terraform/      Cloudflare R2, Snowflake warehouse, and HCP Terraform remo
 tests/                Pytest suite
 ```
 
+## Grain trap: never sum running balances
+
+A worker who draws earned wages can show a running outstanding balance of
+`$50`, then `$80`, then `$60` after a payroll recovery. Summing those
+snapshots produces `$190`. The correct outstanding amount is the latest
+balance, `$60`, or equivalently the sum of transfer events minus the sum of
+recovery events. Shiftwise marts aggregate events and then compute still-owed
+amounts. They do not `sum()` a running-balance column.
+
 ## Conventions
 
 Engineering rules live in [CLAUDE.md](CLAUDE.md) and [AGENTS.md](AGENTS.md).
 Secret-handling rules live in [docs/security.md](docs/security.md).
+The first Maryland annual report window is documented in
+[ADR 0005](docs/adr/0005-maryland-ewa-reporting-period.md).
