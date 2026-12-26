@@ -34,8 +34,9 @@ partial R2 configuration raises an error and does not fall back to local disk.
 
 ## PII rejection
 
-If a landing file contains a PII column, including compact aliases and nested
-JSON keys, the pipeline writes only a metadata `reason.json` record: filename,
+If a landing file contains a PII column, including compact aliases such as
+`homeaddress`, address variants such as `Address Line 1`, and nested JSON
+keys, the pipeline writes only a metadata `reason.json` record: filename,
 checksum, timestamp, and matched column names. The original payload is deleted
 from `landing/` and is never copied to `raw/` or `quarantine/`.
 
