@@ -4,7 +4,8 @@ models:
   - name: int_settlement__snapshot_lines
     description: >
       One row = one settlement line in one period snapshot version. Snapshot N
-      uses each logical file's highest version less than or equal to N.
+      uses each logical file's highest global version less than or equal to N,
+      even when that version has no lines in the period.
     columns:
       - name: transfer_id
         tests:

@@ -15,19 +15,14 @@ transfer_periods as (
 
 snapshot_versions as (
     select
-        snapshot_lines.employer_id,
-        snapshot_lines.pay_period_id,
-        snapshot_lines.snapshot_file_version as file_version,
-        snapshot_lines.snapshot_version_num as file_version_num,
-        min(snapshot_lines.logical_file) as logical_file,
-        min(snapshot_lines.file_name) as file_name,
-        max(case when snapshot_lines.is_latest_snapshot then 1 else 0 end) as is_latest_flag
-    from {{ ref("int_settlement__snapshot_lines") }} as snapshot_lines
-    group by
-        snapshot_lines.employer_id,
-        snapshot_lines.pay_period_id,
-        snapshot_lines.snapshot_file_version,
-        snapshot_lines.snapshot_version_num
+        snapshot_spine.employer_id,
+        snapshot_spine.pay_period_id,
+        snapshot_spine.snapshot_file_version as file_version,
+        snapshot_spine.snapshot_version_num as file_version_num,
+        snapshot_spine.logical_file,
+        snapshot_spine.file_name,
+        case when snapshot_spine.is_latest_snapshot then 1 else 0 end as is_latest_flag
+    from {{ ref("int_settlement__snapshot_spine") }} as snapshot_spine
 ),
 
 period_transfers as (
@@ -91,7 +86,9 @@ settled_rows as (
         coalesce(period_transfers.transfers_paid_usd, 0)
         - coalesce(version_settlements.settled_usd, 0) as difference_usd,
         case
-            when snapshot_versions.pay_period_id = 'unmapped' then 'outside_pay_period'
+            when snapshot_versions.pay_period_id = 'unmapped'
+                and coalesce(version_settlements.settled_usd, 0) <> 0
+                then 'outside_pay_period'
             when coalesce(period_transfers.transfers_paid_usd, 0)
                 - coalesce(version_settlements.settled_usd, 0) = 0
                 then 'balanced'

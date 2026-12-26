@@ -1,6 +1,6 @@
 -- One row = one settlement line in one period snapshot version
--- Each logical file keeps its own version history. Snapshot N uses each
--- logical file's highest version that is less than or equal to N.
+-- Logical-file versions are global. Snapshot N uses each file's highest
+-- global version <= N, even when that version has no lines in the period.
 with settlement_lines as (
     select
         settlements.transfer_id,
@@ -18,23 +18,62 @@ with settlement_lines as (
     from {{ ref("fct_settlements") }} as settlements
 ),
 
-logical_file_versions as (
+file_employers as (
     select distinct
-        settlement_lines.employer_id,
-        settlement_lines.pay_period_id,
+        settlement_lines.logical_file,
+        settlement_lines.employer_id
+    from settlement_lines
+),
+
+loaded_versions as (
+    select
+        {{ logical_file_path("loaded_files.file_name") }} as logical_file,
+        loaded_files.file_name,
+        loaded_files.file_version,
+        {{ file_version_number("loaded_files.file_version") }} as file_version_num
+    from {{ source("raw", "loaded_files") }} as loaded_files
+    where loaded_files.table_name = 'settlement_files'
+),
+
+global_file_versions as (
+    select distinct
+        file_employers.employer_id,
         settlement_lines.logical_file,
         settlement_lines.file_name,
         settlement_lines.file_version,
         settlement_lines.file_version_num
     from settlement_lines
+    inner join file_employers
+        on settlement_lines.logical_file = file_employers.logical_file
+    union distinct
+    select distinct
+        file_employers.employer_id,
+        loaded_versions.logical_file,
+        loaded_versions.file_name,
+        loaded_versions.file_version,
+        loaded_versions.file_version_num
+    from loaded_versions
+    inner join file_employers
+        on loaded_versions.logical_file = file_employers.logical_file
+),
+
+period_files as (
+    select distinct
+        settlement_lines.employer_id,
+        settlement_lines.pay_period_id,
+        settlement_lines.logical_file
+    from settlement_lines
 ),
 
 snapshot_versions as (
     select distinct
-        logical_file_versions.employer_id,
-        logical_file_versions.pay_period_id,
-        logical_file_versions.file_version_num as snapshot_version_num
-    from logical_file_versions
+        period_files.employer_id,
+        period_files.pay_period_id,
+        global_file_versions.file_version_num as snapshot_version_num
+    from period_files
+    inner join global_file_versions
+        on period_files.employer_id = global_file_versions.employer_id
+            and period_files.logical_file = global_file_versions.logical_file
 ),
 
 resolved_file_versions as (
@@ -42,19 +81,22 @@ resolved_file_versions as (
         snapshot_versions.employer_id,
         snapshot_versions.pay_period_id,
         snapshot_versions.snapshot_version_num,
-        logical_file_versions.logical_file,
-        max(logical_file_versions.file_version_num) as resolved_version_num
+        period_files.logical_file,
+        max(global_file_versions.file_version_num) as resolved_version_num
     from snapshot_versions
-    inner join logical_file_versions
-        on snapshot_versions.employer_id = logical_file_versions.employer_id
-            and snapshot_versions.pay_period_id = logical_file_versions.pay_period_id
+    inner join period_files
+        on snapshot_versions.employer_id = period_files.employer_id
+            and snapshot_versions.pay_period_id = period_files.pay_period_id
+    inner join global_file_versions
+        on period_files.employer_id = global_file_versions.employer_id
+            and period_files.logical_file = global_file_versions.logical_file
             and snapshot_versions.snapshot_version_num
-            >= logical_file_versions.file_version_num
+            >= global_file_versions.file_version_num
     group by
         snapshot_versions.employer_id,
         snapshot_versions.pay_period_id,
         snapshot_versions.snapshot_version_num,
-        logical_file_versions.logical_file
+        period_files.logical_file
 ),
 
 latest_snapshots as (
@@ -82,6 +124,7 @@ select
     settlement_lines.file_version,
     settlement_lines.file_version_num,
     resolved_file_versions.snapshot_version_num,
+    latest_snapshots.latest_snapshot_version_num,
     'v' || cast(resolved_file_versions.snapshot_version_num as {{ dbt.type_string() }})
         as snapshot_file_version,
     resolved_file_versions.snapshot_version_num

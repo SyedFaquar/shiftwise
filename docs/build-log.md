@@ -132,3 +132,5 @@ belong in `docs/adr/`.
 - Second review pass: settlement snapshots resolve each logical file's own
   version, reconciliation uses `reconciliation_as_of` instead of the Maryland
   report `as_of`, and unmapped or wrong-period settlement lines emit breaks.
+- Third review pass: logical-file versions are global, so a `v2` correction
+  that removes or moves a settlement line replaces the earlier period snapshot.

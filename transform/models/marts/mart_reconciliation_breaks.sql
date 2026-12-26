@@ -7,18 +7,13 @@ with params as (
 
 snapshot_versions as (
     select
-        snapshot_lines.employer_id,
-        snapshot_lines.pay_period_id,
-        snapshot_lines.snapshot_file_version as file_version,
-        snapshot_lines.snapshot_version_num as file_version_num,
-        min(snapshot_lines.file_name) as file_name,
-        min(snapshot_lines.logical_file) as logical_file
-    from {{ ref("int_settlement__snapshot_lines") }} as snapshot_lines
-    group by
-        snapshot_lines.employer_id,
-        snapshot_lines.pay_period_id,
-        snapshot_lines.snapshot_file_version,
-        snapshot_lines.snapshot_version_num
+        snapshot_spine.employer_id,
+        snapshot_spine.pay_period_id,
+        snapshot_spine.snapshot_file_version as file_version,
+        snapshot_spine.snapshot_version_num as file_version_num,
+        snapshot_spine.file_name,
+        snapshot_spine.logical_file
+    from {{ ref("int_settlement__snapshot_spine") }} as snapshot_spine
 ),
 
 version_lines as (
