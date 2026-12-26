@@ -1,8 +1,11 @@
 .PHONY: setup lint test simulate extract land load build export app
 
 UV ?= uv
-SQL_FILES := $(shell find . \( -path './.venv' -o -path './.git' -o -path './transform/target' -o -path './transform/dbt_packages' \) -prune -o -name '*.sql' -print)
+SQL_FILES := $(shell find . \( -path './.venv' -o -path './.git' -o -path './transform' -o -path './transform/target' -o -path './transform/dbt_packages' \) -prune -o -name '*.sql' -print)
+DBT_SQL_FILES := $(shell find transform/models transform/macros -name '*.sql' 2>/dev/null)
 PYTHONPATH_VALUE := simulator:pipeline:.
+SHIFTWISE_DUCKDB_PATH ?= $(abspath transform/dev.duckdb)
+export SHIFTWISE_DUCKDB_PATH
 
 setup:
 	$(UV) sync
@@ -15,6 +18,10 @@ lint:
 		$(UV) run sqlfluff lint $(SQL_FILES); \
 	else \
 		echo "No SQL files found; skipping sqlfluff."; \
+	fi
+	@if [ -n "$(DBT_SQL_FILES)" ]; then \
+		echo "Linting dbt SQL files with sqlfluff..."; \
+		cd transform && DBT_PROFILES_DIR=. $(UV) run dbt deps --project-dir . --profiles-dir . && DBT_PROFILES_DIR=. $(UV) run sqlfluff lint models macros; \
 	fi
 
 test:
@@ -30,13 +37,15 @@ land:
 	PYTHONPATH=$(PYTHONPATH_VALUE) $(UV) run python -m shiftwise_pipeline land
 
 load:
-	@echo "Phase 4 implements load: warehouse loads into Snowflake, then MotherDuck."
+	PYTHONPATH=$(PYTHONPATH_VALUE) $(UV) run python -m shiftwise_pipeline load
 
 build:
-	@echo "Phase 4 implements build: dbt staging and warehouse models."
+	cd transform && DBT_PROFILES_DIR=. $(UV) run dbt deps --project-dir . --profiles-dir .
+	cd transform && DBT_PROFILES_DIR=. $(UV) run dbt build --select staging --project-dir . --profiles-dir . --target $${DBT_TARGET:-dev}
+	cd transform && DBT_PROFILES_DIR=. $(UV) run dbt source freshness --project-dir . --profiles-dir . --target $${DBT_TARGET:-dev}
 
 export:
-	@echo "Phase 6 implements export: mart extracts and regulatory report files."
+	@echo "Phase 8 implements export: mart extracts and regulatory report files."
 
 app:
 	@echo "Phase 7 implements app: Streamlit analytics application."

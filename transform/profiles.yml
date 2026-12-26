@@ -1,0 +1,21 @@
+# Environment-driven dbt profiles. Secrets stay in environment variables.
+# Copy is unnecessary: Makefile and CI pass --profiles-dir transform.
+shiftwise:
+  target: "{{ env_var('DBT_TARGET', 'dev') }}"
+  outputs:
+    dev:
+      type: duckdb
+      path: "{{ env_var('SHIFTWISE_DUCKDB_PATH', 'dev.duckdb') }}"
+      schema: staging
+      threads: 4
+    prod:
+      type: snowflake
+      account: "{{ env_var('SNOWFLAKE_ACCOUNT') }}"
+      user: "{{ env_var('SNOWFLAKE_USER') }}"
+      private_key: "{{ env_var('SNOWFLAKE_PRIVATE_KEY') }}"
+      private_key_passphrase: "{{ env_var('SNOWFLAKE_PRIVATE_KEY_PASSPHRASE', '') }}"
+      role: "{{ env_var('SNOWFLAKE_ROLE', 'TRANSFORMER') }}"
+      warehouse: "{{ env_var('SNOWFLAKE_WAREHOUSE', 'SHIFTWISE_WH') }}"
+      database: "{{ env_var('SNOWFLAKE_DATABASE', 'SHIFTWISE') }}"
+      schema: staging
+      threads: 4

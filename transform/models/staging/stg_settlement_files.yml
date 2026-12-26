@@ -1,0 +1,33 @@
+version: 2
+
+models:
+  - name: stg_settlement_files
+    description: "One row = one settled transfer in one settlement file version"
+    columns:
+      - name: transfer_id
+        tests:
+          - not_null
+      - name: worker_id
+        tests:
+          - not_null
+      - name: employer_id
+        tests:
+          - not_null
+      - name: file_version
+        tests:
+          - not_null
+      - name: status
+        tests:
+          - accepted_values:
+              arguments:
+                values: ["settled"]
+      - name: loaded_at
+        tests:
+          - not_null
+    tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns:
+              - transfer_id
+              - file_name
+              - file_version

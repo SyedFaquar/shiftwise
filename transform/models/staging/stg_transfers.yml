@@ -1,0 +1,40 @@
+version: 2
+
+models:
+  - name: stg_transfers
+    description: "One row = one earned-wage transfer"
+    columns:
+      - name: transfer_id
+        tests:
+          - not_null
+          - unique
+      - name: worker_id
+        tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('stg_workers')
+                field: worker_id
+      - name: employer_id
+        tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('stg_employers')
+                field: employer_id
+      - name: transfer_ts
+        tests:
+          - not_null
+      - name: status
+        tests:
+          - accepted_values:
+              arguments:
+                values: ["settled"]
+      - name: loaded_at
+        tests:
+          - not_null
+    tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns:
+              - transfer_id

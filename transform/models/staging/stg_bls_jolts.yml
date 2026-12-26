@@ -1,0 +1,31 @@
+version: 2
+
+models:
+  - name: stg_bls_jolts
+    description: "One row = one industry JOLTS quits rate for one month"
+    columns:
+      - name: series_id
+        tests:
+          - not_null
+      - name: industry
+        tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ["retail", "restaurants", "auto_services"]
+      - name: year
+        tests:
+          - not_null
+      - name: month
+        tests:
+          - not_null
+      - name: loaded_at
+        tests:
+          - not_null
+    tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns:
+              - series_id
+              - year
+              - month

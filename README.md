@@ -33,11 +33,11 @@ flowchart LR
 | 0 | Setup and conventions | Repo scaffold, CI, ADRs, employer roster |
 | 1 | Simulated product source | Seeded simulator and Supabase operational schema |
 | 2 | Extract and landing | Terraform R2 prefixes, incremental Supabase pulls, file contracts, and a thin BLS JOLTS extract |
-| 3 | Public data pipeline | Remaining DOL, Indeed, and Open States extracts plus warehouse loads |
-| 4 | Warehouse and staging | Snowflake then MotherDuck loads and dbt `stg_` models |
-| 5 | Core models | `int_`, `fct_`, and `dim_` models with declared grain |
-| 6 | Marts and analysis | `mart_` / `rpt_` tables, MD and NV reports, largest-client waterfall |
-| 7 | Application | Streamlit app and published dbt docs |
+| 3 | Warehouse foundation | Snowflake Terraform, raw loader, dbt project, and staging models |
+| 4 | Core models | `int_`, `fct_`, and `dim_` models with declared grain |
+| 5 | Marts and analysis | `mart_` / `rpt_` tables, MD and NV reports, largest-client waterfall |
+| 6 | Public data pipeline | Remaining DOL, Indeed, and Open States extracts |
+| 7 | Application | Streamlit app, published dbt docs, and MotherDuck as a config switch |
 | 8 | Production hardening | Exports, Healthchecks.io, and operational runbooks |
 
 ## Quickstart
@@ -55,11 +55,15 @@ quits into local storage or Cloudflare R2. `make land` validates files in
 `landing/` against a strict column allowlist and writes accepted objects to
 `raw/`. Parseable contract failures can copy to `quarantine/`. PII,
 unparseable, unknown-folder, and extra-column rejections keep only metadata
-`reason.json`. Supabase loads use the `SUPABASE_DB_URL` GitHub secret
-through the **Simulate and load Supabase** workflow. R2 access uses
-`R2_BUCKET`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, and either
-`R2_ACCOUNT_ID` or `R2_ENDPOINT_URL`. Never commit secrets.
-Credential handling is documented in [docs/security.md](docs/security.md).
+`reason.json`. `make load` copies new `raw/` objects into DuckDB by default,
+or into Snowflake when key-pair variables are set. `make build` runs
+`dbt build --select staging` and source freshness. Supabase loads use the
+`SUPABASE_DB_URL` GitHub secret through the **Simulate and load Supabase**
+workflow. R2 access uses `R2_BUCKET`, `R2_ACCESS_KEY_ID`,
+`R2_SECRET_ACCESS_KEY`, and either `R2_ACCOUNT_ID` or `R2_ENDPOINT_URL`.
+Snowflake setup is documented in [docs/snowflake-setup.md](docs/snowflake-setup.md).
+Never commit secrets. Credential handling is documented in
+[docs/security.md](docs/security.md).
 
 ## Repository layout
 
@@ -68,10 +72,10 @@ Credential handling is documented in [docs/security.md](docs/security.md).
 docs/                 ADRs, data contracts, analysis briefs, build log
 simulator/            Product-data simulator and employer config
 pipeline/             Extract, land, and load jobs
-transform/            dbt project (later phases)
+transform/            dbt project, DuckDB dev target, and staging models
 app/                  Streamlit app (later phases)
 supabase/migrations/  Operational schema
-infra/terraform/      Cloudflare R2 bucket and HCP Terraform remote state
+infra/terraform/      Cloudflare R2, Snowflake warehouse, and HCP Terraform remote state
 tests/                Pytest suite
 ```
 

@@ -1,0 +1,35 @@
+version: 2
+
+models:
+  - name: stg_shifts
+    description: "One row = one shift"
+    columns:
+      - name: shift_id
+        tests:
+          - not_null
+          - unique
+      - name: worker_id
+        tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('stg_workers')
+                field: worker_id
+      - name: employer_id
+        tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('stg_employers')
+                field: employer_id
+      - name: shift_date
+        tests:
+          - not_null
+      - name: loaded_at
+        tests:
+          - not_null
+    tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns:
+              - shift_id

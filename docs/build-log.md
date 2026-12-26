@@ -77,3 +77,36 @@ belong in `docs/adr/`.
   header strings. A headerless CSV whose first row is treated as column
   names can no longer write values such as `12 Oak Street` or `Kansas City`
   into `reason.json` or `state/manifest.jsonl`.
+
+## 2026-12-26 — Phase 3: Warehouse foundation
+
+- Added Snowflake Terraform for `SHIFTWISE`, layer schemas, an `XSMALL`
+  warehouse, a monthly credit monitor, least-privilege roles, and RSA
+  key-pair service users. Remote state uses HCP workspace
+  `shiftwise-snowflake`.
+- Implemented `make load` with a DuckDB default and a Snowflake `PUT` /
+  `COPY INTO` path. Idempotency uses `state/load_manifest.jsonl` so re-runs
+  stay no-ops after Snowflake's 64-day `COPY` history window.
+- Initialized the dbt project with DuckDB `dev` and Snowflake `prod`
+  targets, source freshness, and `stg_` models for operational tables, BLS
+  JOLTS, and landed files. Settlement staging keeps every file version.
+- Accepted ADR 0004: DuckDB locally, Snowflake in prod, MotherDuck later as
+  a config switch.
+- Expanded tests for partial Snowflake config, load idempotency, malformed
+  raw objects, settlement versions, late updates, and timezone casts.
+- Fixed pre-merge review findings: target-scoped load skips, latest file
+  period and numeric versions, dropped-row handling, extract heartbeats,
+  landed JSON objects, naive UTC timestamps, full raw object keys, and
+  Snowflake `COPY INTO` safeguards.
+- Fixed the final pre-merge findings: logical-file versioning, extract-time
+  freshness split by Supabase and BLS, DuckDB offset timestamps, and
+  `nulls last` ordering for undated files.
+- Fixed two targeted pre-merge findings: Snowflake timestamps with a space
+  before the offset now parse as timezone-aware, loader sessions force UTC,
+  and raw-row inserts commit with `loaded_files` so an interrupted load
+  cannot duplicate rows.
+- Replaced DuckDB `starts_with` in `file_version_number` with a portable
+  `left(...)` prefix check so Snowflake prod can build HR and payroll
+  staging models.
+- Moved source `freshness` and loaded-at settings under `config` so dbt 1.12
+  builds without `PropertyMovedToConfigDeprecation` warnings.

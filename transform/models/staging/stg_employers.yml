@@ -1,0 +1,39 @@
+version: 2
+
+models:
+  - name: stg_employers
+    description: "One row = one employer"
+    columns:
+      - name: employer_id
+        description: Hashed or roster employer identifier.
+        tests:
+          - not_null
+          - unique
+      - name: employer_name
+        tests:
+          - not_null
+      - name: industry
+        tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ["retail", "restaurants", "auto_services"]
+      - name: state
+        tests:
+          - not_null
+      - name: pay_frequency
+        tests:
+          - accepted_values:
+              arguments:
+                values: ["weekly", "biweekly"]
+      - name: loaded_at
+        tests:
+          - not_null
+    tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns:
+              - employer_id
+      - dbt_expectations.expect_table_row_count_to_be_between:
+          arguments:
+            min_value: 0
