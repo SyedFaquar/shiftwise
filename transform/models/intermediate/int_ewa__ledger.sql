@@ -14,12 +14,15 @@ with transfers as (
     from {{ ref("fct_ewa_transfers") }} as transfer_rows
 ),
 
-latest_file_versions as (
+latest_versions as (
     select
-        settlements.logical_file,
+        settlements.employer_id,
+        settlements.pay_period_id,
         max(settlements.file_version_num) as latest_file_version_num
     from {{ ref("fct_settlements") }} as settlements
-    group by settlements.logical_file
+    group by
+        settlements.employer_id,
+        settlements.pay_period_id
 ),
 
 latest_settlements as (
@@ -29,9 +32,10 @@ latest_settlements as (
         sum(settlements.fee_usd) as settled_fee_usd,
         count(*) as settlement_line_count
     from {{ ref("fct_settlements") }} as settlements
-    inner join latest_file_versions
-        on settlements.logical_file = latest_file_versions.logical_file
-            and settlements.file_version_num = latest_file_versions.latest_file_version_num
+    inner join latest_versions
+        on settlements.employer_id = latest_versions.employer_id
+            and settlements.pay_period_id = latest_versions.pay_period_id
+            and settlements.file_version_num = latest_versions.latest_file_version_num
     group by settlements.transfer_id
 ),
 
@@ -45,6 +49,11 @@ period_deductions as (
     group by
         deductions.worker_id,
         deductions.pay_period_id
+),
+
+periods_with_deductions as (
+    select distinct deductions.pay_period_id
+    from {{ ref("fct_payroll_deductions") }} as deductions
 ),
 
 ordered_transfers as (
@@ -87,6 +96,7 @@ matched_transfers as (
         latest_settlements.settled_amount_usd,
         latest_settlements.settled_fee_usd,
         period_deductions.deduction_amount_usd as period_deduction_usd,
+        periods_with_deductions.pay_period_id as deducted_pay_period_id,
         coalesce(latest_settlements.settlement_line_count, 0) as settlement_line_count,
         coalesce(period_deductions.deduction_line_count, 0) as deduction_line_count,
         case
@@ -107,6 +117,8 @@ matched_transfers as (
     left join period_deductions
         on ordered_transfers.worker_id = period_deductions.worker_id
             and ordered_transfers.pay_period_id = period_deductions.pay_period_id
+    left join periods_with_deductions
+        on ordered_transfers.pay_period_id = periods_with_deductions.pay_period_id
 )
 
 select
@@ -133,7 +145,8 @@ select
         when matched_transfers.settlement_line_count = 0 then 'unmatched'
         when matched_transfers.settled_amount_usd
             < matched_transfers.transfer_amount_usd then 'short'
-        when matched_transfers.deducted_amount_usd
+        when matched_transfers.deducted_pay_period_id is not null
+            and matched_transfers.deducted_amount_usd
             < matched_transfers.transfer_amount_usd then 'short'
         else 'settled'
     end as ledger_status

@@ -35,7 +35,7 @@ models:
         tests:
           - accepted_values:
               arguments:
-                values: ["balanced", "break"]
+                values: ["balanced", "break", "missing_settlement_file"]
       - name: is_latest_file_version
         tests:
           - not_null
@@ -45,5 +45,4 @@ models:
             combination_of_columns:
               - pay_period_id
               - employer_id
-              - logical_file
               - file_version

@@ -5,6 +5,8 @@ models:
     description: >
       One row = one report line for one period. Maryland earned-wage annual
       metrics as of the dbt as_of variable for Maryland-resident consumers.
+      A transfer reversed after as_of is still counted on the earlier date.
+      Worker state and settlement file versions remain current-state attributes.
     columns:
       - name: period_start
         tests:

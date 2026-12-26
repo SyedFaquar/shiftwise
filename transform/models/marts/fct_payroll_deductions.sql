@@ -1,5 +1,6 @@
 -- One row = one deduction line
 -- Negative and short deduction amounts are legitimate recovery events.
+-- Planned payroll lines fill in only when no deduction file exists for the run.
 with landed as (
     select
         deductions.payroll_line_id as deduction_id,
@@ -11,11 +12,16 @@ with landed as (
         deductions.transfer_deduction_usd as deduction_amount_usd,
         deductions.net_pay_usd,
         deductions.loaded_at,
-        'payroll_deduction_file' as deduction_source
+        'actual_file' as deduction_source
     from {{ ref("stg_payroll_deductions") }} as deductions
 ),
 
-operational as (
+runs_with_files as (
+    select distinct landed.pay_period_id
+    from landed
+),
+
+planned_fallback as (
     select
         lines.payroll_line_id as deduction_id,
         lines.payroll_line_id,
@@ -26,8 +32,12 @@ operational as (
         lines.transfer_deduction_usd as deduction_amount_usd,
         lines.net_pay_usd,
         lines.loaded_at,
-        'payroll_line' as deduction_source
+        'planned_fallback' as deduction_source
     from {{ ref("stg_payroll_lines") }} as lines
+    where lines.payroll_run_id not in (
+            select runs_with_files.pay_period_id
+            from runs_with_files
+        )
 ),
 
 combined as (
@@ -45,21 +55,17 @@ combined as (
     from landed
     union all
     select
-        operational.deduction_id,
-        operational.payroll_line_id,
-        operational.pay_period_id,
-        operational.worker_id,
-        operational.employer_id,
-        operational.gross_pay_usd,
-        operational.deduction_amount_usd,
-        operational.net_pay_usd,
-        operational.loaded_at,
-        operational.deduction_source
-    from operational
-    where operational.payroll_line_id not in (
-            select landed.payroll_line_id
-            from landed
-        )
+        planned_fallback.deduction_id,
+        planned_fallback.payroll_line_id,
+        planned_fallback.pay_period_id,
+        planned_fallback.worker_id,
+        planned_fallback.employer_id,
+        planned_fallback.gross_pay_usd,
+        planned_fallback.deduction_amount_usd,
+        planned_fallback.net_pay_usd,
+        planned_fallback.loaded_at,
+        planned_fallback.deduction_source
+    from planned_fallback
 )
 
 select

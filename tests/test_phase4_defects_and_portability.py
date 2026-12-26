@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import csv
 import json
+import re
 from pathlib import Path
 
 import duckdb
@@ -28,12 +29,15 @@ DUCKDB_ONLY_PATTERNS = (
     "generate_series(",
     "list_value(",
     "string_split(",
+    "filter (where",
+    "datediff(",
+    "date_diff(",
+    "regexp_matches(",
 )
-BALANCE_SUM_PATTERNS = (
-    "sum(running_balance",
-    "sum(balance",
-    "sum(outstanding_balance",
-    "sum(still_owed",
+BALANCE_SUM_RE = re.compile(
+    r"sum\(\s*(?:distinct\s+)?(?:[a-zA-Z0-9_]+\.)?[a-zA-Z0-9_]*"
+    r"(?:balance|still_owed|outstanding|running)[a-zA-Z0-9_]*\s*\)",
+    re.IGNORECASE,
 )
 
 
@@ -44,23 +48,35 @@ def _transform_sql_files() -> list[Path]:
     return files
 
 
+def _portable_sql_text(path: Path) -> str:
+    text = path.read_text(encoding="utf-8")
+    if path.parent.name == "macros" and "target.type" in text:
+        return ""
+    return text
+
+
 def test_new_sql_avoids_duckdb_only_functions() -> None:
     offenders: list[str] = []
     for path in _transform_sql_files():
-        text = path.read_text(encoding="utf-8").lower()
+        text = _portable_sql_text(path).lower()
+        if not text:
+            continue
         for pattern in DUCKDB_ONLY_PATTERNS:
             if pattern in text:
                 offenders.append(f"{path.name}:{pattern}")
+        if "::" in text:
+            offenders.append(f"{path.name}::cast")
+        if re.search(r"\bexclude\b", text):
+            offenders.append(f"{path.name}:exclude")
     assert offenders == []
 
 
 def test_mart_sql_does_not_sum_balance_columns() -> None:
     offenders: list[str] = []
-    for path in sorted((TRANSFORM / "models" / "marts").glob("*.sql")):
-        text = path.read_text(encoding="utf-8").lower().replace(" ", "")
-        for pattern in BALANCE_SUM_PATTERNS:
-            if pattern.replace(" ", "") in text:
-                offenders.append(f"{path.name}:{pattern}")
+    for folder in ("marts", "reports"):
+        for path in sorted((TRANSFORM / "models" / folder).glob("*.sql")):
+            if BALANCE_SUM_RE.search(path.read_text(encoding="utf-8")):
+                offenders.append(path.name)
     readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
     assert "$50" in readme and "$80" in readme and "$60" in readme and "$190" in readme
     assert offenders == []

@@ -24,6 +24,16 @@ models:
       - name: transfer_date
         tests:
           - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_date')
+                field: date_day
+      - name: pay_period_id
+        tests:
+          - relationships:
+              arguments:
+                to: ref('dim_pay_period')
+                field: pay_period_id
       - name: amount_usd
         tests:
           - not_null

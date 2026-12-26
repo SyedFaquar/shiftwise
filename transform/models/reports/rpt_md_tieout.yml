@@ -3,8 +3,9 @@ version: 2
 models:
   - name: rpt_md_tieout
     description: >
-      One row = one tie-out check comparing Maryland report totals to
-      int_ewa__ledger and latest fct_settlements.
+      One row = one tie-out check. Report metrics are recomputed independently
+      from facts. Reversed settlement lines are excluded from settlement totals
+      and must appear as reversed_still_settled breaks.
     columns:
       - name: check_name
         tests:

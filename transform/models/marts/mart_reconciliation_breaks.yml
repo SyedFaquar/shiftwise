@@ -25,10 +25,13 @@ models:
                   - short_settlement
                   - over_settlement
                   - amount_mismatch
+                  - unknown_transfer
+                  - reversed_still_settled
+                  - missing_settlement_file
     tests:
       - dbt_utils.unique_combination_of_columns:
           arguments:
             combination_of_columns:
               - transfer_id
-              - file_name
+              - pay_period_id
               - file_version

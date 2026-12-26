@@ -18,6 +18,7 @@ vars:
   as_of: "2026-07-01"
   md_report_period_start: "2025-10-01"
   md_report_period_end: "2026-04-30"
+  settlement_grace_days: 3
 
 models:
   shiftwise:

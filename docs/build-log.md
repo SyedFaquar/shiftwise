@@ -125,3 +125,7 @@ belong in `docs/adr/`.
   0005 for the advisory date conflict.
 - Simulator now writes clean settlement and payroll-deduction landing files
   and plants settlement defects on selected v1 files.
+- Pre-merge review fixes: incremental transfer merges catch late reversals and
+  late payroll runs; missing past-due settlement files fail reconciliation;
+  breaks cover unknown and reversed-still-settled lines; `as_of` no longer
+  leaks future reversals; deduction files are authoritative for a payroll run.

@@ -4,7 +4,8 @@ models:
   - name: fct_payroll_deductions
     description: >
       One row = one deduction line. Negative and short deduction amounts are
-      legitimate payroll recovery events and are retained.
+      legitimate payroll recovery events and are retained. Planned payroll
+      lines are used only when no deduction file exists for the payroll run.
     columns:
       - name: deduction_id
         tests:
@@ -17,12 +18,31 @@ models:
       - name: pay_period_id
         tests:
           - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_pay_period')
+                field: pay_period_id
       - name: worker_id
         tests:
           - not_null
       - name: employer_id
         tests:
           - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_employer')
+                field: employer_id
+      - name: pay_date
+        tests:
+          - relationships:
+              arguments:
+                to: ref('dim_date')
+                field: date_day
+      - name: deduction_source
+        tests:
+          - accepted_values:
+              arguments:
+                values: ["actual_file", "planned_fallback"]
       - name: deduction_amount_usd
         tests:
           - not_null

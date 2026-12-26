@@ -1,4 +1,6 @@
 -- One row = one report line for one period
+-- as_of uses transfer_date and treats a later reversal as still completed.
+-- Worker state and settlement file versions remain current-state attributes.
 with params as (
     select
         cast('{{ var("md_report_period_start", "2025-10-01") }}' as date) as period_start,
@@ -25,10 +27,13 @@ eligible_transfers as (
     inner join maryland_workers
         on ledger.worker_id = maryland_workers.worker_id
     cross join params
-    where ledger.ledger_status <> 'reversed'
-        and ledger.transfer_date >= params.period_start
-        and ledger.transfer_date <= params.period_end
-        and ledger.transfer_date <= params.as_of_date
+    where (
+        ledger.ledger_status <> 'reversed'
+        or cast(ledger.updated_at as date) > params.as_of_date
+    )
+    and ledger.transfer_date >= params.period_start
+    and ledger.transfer_date <= params.period_end
+    and ledger.transfer_date <= params.as_of_date
 ),
 
 consumer_counts as (

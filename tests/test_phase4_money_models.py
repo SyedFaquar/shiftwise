@@ -236,9 +236,16 @@ def test_negative_and_short_deductions_are_retained(
             "order by deduction_amount_usd"
         ).fetchall()
     ]
+    sources = {
+        row[0]
+        for row in connection.execute(
+            "select deduction_source from marts.fct_payroll_deductions"
+        ).fetchall()
+    }
     connection.close()
     assert amounts[0] == -5.00
     assert 40.00 in amounts
+    assert sources == {"planned_fallback"}
 
 
 def test_reconciliation_warns_on_earlier_version_and_balances_latest(

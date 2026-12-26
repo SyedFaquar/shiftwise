@@ -39,6 +39,12 @@ window for the first Maryland annual report.
 - The dbt `as_of` variable defaults to `2026-07-01`, the statutory due date, so
   a rebuild can reproduce the report as it would have looked on an earlier day
   by excluding transfers after `as_of`.
+- A transfer reversed after `as_of` is still counted on the earlier date,
+  because `updated_at` records the reversal timestamp.
+- Worker Maryland residency and settlement file versions remain current-state
+  attributes. The warehouse does not yet snapshot those dimensions, so an
+  `as_of` rebuild cannot reconstruct a worker who later changed state or a
+  settlement file that arrived after `as_of`.
 - Later annual reports can change the window through
   `md_report_period_start` and `md_report_period_end` without rewriting the
   metric definitions.
