@@ -8,6 +8,7 @@ import sys
 
 from shiftwise_pipeline.extract_bls import extract_bls
 from shiftwise_pipeline.extract_supabase import extract_supabase
+from shiftwise_pipeline.heartbeat import record_extract_heartbeat
 from shiftwise_pipeline.land_files import land_files
 from shiftwise_pipeline.load_warehouse import load_warehouse
 from shiftwise_pipeline.redact import redact_exception
@@ -30,6 +31,8 @@ def main() -> None:
         if args.command in {"extract", "extract-bls"}:
             bls_result = extract_bls(storage=storage)
             print(json.dumps({"bls": bls_result}, indent=2, default=str))
+        if args.command in {"extract", "extract-supabase", "extract-bls"}:
+            record_extract_heartbeat(storage)
         if args.command == "land":
             land_results = land_files(storage=storage)
             print(json.dumps({"land": land_results}, indent=2, default=str))

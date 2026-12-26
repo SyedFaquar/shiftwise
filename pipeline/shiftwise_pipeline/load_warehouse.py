@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 import json
+import re
 import tempfile
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -15,6 +16,7 @@ import pyarrow.parquet as pq
 
 from shiftwise_pipeline.config import PipelineConfig, load_pipeline_config
 from shiftwise_pipeline.contracts import read_tabular_bytes
+from shiftwise_pipeline.heartbeat import heartbeat_timestamp, record_load_heartbeat
 from shiftwise_pipeline.load_manifest import (
     append_load_record,
     load_load_manifest,
@@ -226,10 +228,8 @@ def read_raw_rows(raw: RawObject, data: bytes) -> list[dict[str, Any]]:
                 item = dict(row)
                 item.setdefault("extracted_at", extracted_at)
                 rows.append(item)
-        elif isinstance(payload, list):
-            rows = payload
         else:
-            raise ValueError(f"Unsupported JSON payload in {raw.file_name}")
+            _columns, rows = read_tabular_bytes(raw.file_name, data)
     else:
         _columns, rows = read_tabular_bytes(raw.file_name, data)
     allowed = set(TABLE_COLUMNS[raw.table_name])
@@ -252,7 +252,7 @@ def rows_to_load_table(
     stamped = []
     for row in rows:
         payload = {column: row.get(column) for column in TABLE_COLUMNS[table_name]}
-        payload["_file_name"] = raw.file_name
+        payload["_file_name"] = raw.object_key
         payload["_file_version"] = raw.file_version
         payload["_file_checksum"] = checksum
         payload["_loaded_at"] = loaded_at.astimezone(UTC)
@@ -299,13 +299,18 @@ class DuckDBWarehouse:
         self.connection.execute("create schema if not exists raw")
         for table_name in RAW_TABLES:
             self.ensure_table(table_name)
+        self.connection.execute(
+            "create table if not exists raw.pipeline_heartbeat ("
+            "job_name varchar, status varchar, _loaded_at timestamptz)"
+        )
 
     def ensure_table(self, table_name: str) -> None:
         columns = list(TABLE_COLUMNS[table_name]) + list(METADATA_COLUMNS)
         column_sql = ", ".join(_column_ddl(column, "timestamptz") for column in columns)
         self.connection.execute(f"create table if not exists raw.{table_name} ({column_sql})")
 
-    def load_table(self, table_name: str, table: pa.Table) -> int:
+    def load_table(self, table_name: str, table: pa.Table, stage_name: str = "") -> int:
+        _ = stage_name
         self.ensure_table(table_name)
         if table.num_rows == 0:
             return 0
@@ -316,6 +321,25 @@ class DuckDBWarehouse:
         )
         self.connection.unregister("incoming_load")
         return table.num_rows
+
+    def file_present(self, table_name: str, object_key: str, checksum: str) -> bool:
+        self.ensure_table(table_name)
+        count = self.connection.execute(
+            f"select count(*) from raw.{table_name} where _file_name = ? and _file_checksum = ?",
+            [object_key, checksum],
+        ).fetchone()[0]
+        return int(count) > 0
+
+    def record_heartbeat(self, stamp: datetime) -> None:
+        self.connection.execute("create schema if not exists raw")
+        self.connection.execute(
+            "create table if not exists raw.pipeline_heartbeat ("
+            "job_name varchar, status varchar, _loaded_at timestamptz)"
+        )
+        self.connection.execute(
+            "insert into raw.pipeline_heartbeat values (?, ?, ?)",
+            ["load", "success", stamp.astimezone(UTC)],
+        )
 
     def close(self) -> None:
         self.connection.close()
@@ -373,7 +397,7 @@ class SnowflakeWarehouse:
                 f"create table if not exists {self._table_fqn(table_name)} ({column_sql})"
             )
 
-    def load_table(self, table_name: str, table: pa.Table) -> int:
+    def load_table(self, table_name: str, table: pa.Table, stage_name: str = "") -> int:
         self.ensure_table(table_name)
         if table.num_rows == 0:
             return 0
@@ -381,23 +405,88 @@ class SnowflakeWarehouse:
             f"@{self.config.snowflake_database}.{self.config.snowflake_schema}."
             f"{self.config.snowflake_stage}"
         )
+        staged_name = stage_name or f"{table_name}.parquet"
         with tempfile.TemporaryDirectory() as tmp:
-            parquet_path = Path(tmp) / f"{table_name}.parquet"
+            parquet_path = Path(tmp) / staged_name
             pq.write_table(table, parquet_path)
             with self.connection.cursor() as cursor:
                 cursor.execute(
                     f"put file://{parquet_path} {stage} auto_compress=false overwrite=true"
                 )
                 cursor.execute(
-                    "copy into "
-                    f"{self._table_fqn(table_name)} from {stage}/{parquet_path.name} "
-                    "file_format=(type=parquet) match_by_column_name=case_insensitive "
-                    "purge=true"
+                    snowflake_copy_sql(self._table_fqn(table_name), f"{stage}/{staged_name}")
                 )
-        return table.num_rows
+                result_rows = cursor.fetchall() or []
+        return parse_copy_into_result(result_rows, expected_rows=table.num_rows)
+
+    def file_present(self, table_name: str, object_key: str, checksum: str) -> bool:
+        self.ensure_table(table_name)
+        with self.connection.cursor() as cursor:
+            cursor.execute(
+                f"select count(*) from {self._table_fqn(table_name)} "
+                "where _file_name = %s and _file_checksum = %s",
+                (object_key, checksum),
+            )
+            row = cursor.fetchone()
+        return bool(row and int(row[0]) > 0)
+
+    def record_heartbeat(self, stamp: datetime) -> None:
+        with self.connection.cursor() as cursor:
+            cursor.execute(
+                "create table if not exists "
+                f"{self.config.snowflake_database}.{self.config.snowflake_schema}."
+                "PIPELINE_HEARTBEAT (job_name varchar, status varchar, _loaded_at timestamp_tz)"
+            )
+            cursor.execute(
+                "insert into "
+                f"{self.config.snowflake_database}.{self.config.snowflake_schema}."
+                "PIPELINE_HEARTBEAT (job_name, status, _loaded_at) values (%s, %s, %s)",
+                ("load", "success", stamp.astimezone(UTC).isoformat()),
+            )
 
     def close(self) -> None:
         self.connection.close()
+
+
+def snowflake_stage_object_name(object_key: str, checksum: str) -> str:
+    sanitized = re.sub(r"[^A-Za-z0-9._-]+", "_", object_key).strip("_")
+    return f"{sanitized}_{checksum[:16]}.parquet"
+
+
+def snowflake_copy_sql(table_fqn: str, stage_path: str) -> str:
+    return (
+        f"copy into {table_fqn} from {stage_path} "
+        "file_format=(type=parquet USE_LOGICAL_TYPE=TRUE) "
+        "match_by_column_name=case_insensitive purge=true"
+    )
+
+
+def parse_copy_into_result(rows: list[Any], expected_rows: int) -> int:
+    if not rows:
+        raise RuntimeError("COPY INTO returned no result")
+    loaded = 0
+    for row in rows:
+        values = list(row) if not isinstance(row, dict) else list(row.values())
+        mapping = (
+            {str(key).lower(): value for key, value in row.items()} if isinstance(row, dict) else {}
+        )
+        status = str(mapping.get("status") or (values[1] if len(values) > 1 else "")).upper()
+        rows_loaded = mapping.get("rows_loaded")
+        if rows_loaded is None and len(values) > 3:
+            rows_loaded = values[3]
+        errors_seen = mapping.get("errors_seen")
+        if errors_seen is None and len(values) > 5:
+            errors_seen = values[5]
+        if status not in {"LOADED", "SUCCESS"}:
+            raise RuntimeError(f"COPY INTO failed with status {status or 'UNKNOWN'}")
+        if int(errors_seen or 0) > 0:
+            raise RuntimeError("COPY INTO reported load errors")
+        loaded += int(rows_loaded or 0)
+    if loaded != expected_rows:
+        raise RuntimeError(
+            f"COPY INTO loaded {loaded} rows but the staged file contained {expected_rows}"
+        )
+    return loaded
 
 
 def open_warehouse(config: PipelineConfig) -> DuckDBWarehouse | SnowflakeWarehouse:
@@ -416,7 +505,7 @@ def load_warehouse(
     backend = storage or get_storage(resolved)
     stamp = loaded_at or datetime.now(UTC)
     records = load_load_manifest(backend)
-    already_loaded = loaded_keys(records)
+    already_loaded = loaded_keys(records, target=resolved.warehouse_target)
     owns_warehouse = warehouse is None
     target = warehouse or open_warehouse(resolved)
     results: list[dict[str, Any]] = []
@@ -432,7 +521,10 @@ def load_warehouse(
                 continue
             data = backend.read_bytes(key)
             checksum = sha256_bytes(data)
-            if (raw.object_key, checksum) in already_loaded:
+            manifest_key = (resolved.warehouse_target, raw.object_key, checksum)
+            if manifest_key in already_loaded and target.file_present(
+                raw.table_name, raw.object_key, checksum
+            ):
                 skipped_count += 1
                 results.append(
                     {
@@ -440,20 +532,25 @@ def load_warehouse(
                         "table_name": raw.table_name,
                         "checksum": checksum,
                         "status": "skipped_already_loaded",
+                        "target": resolved.warehouse_target,
                     }
                 )
                 continue
             try:
                 rows = read_raw_rows(raw, data)
                 table = rows_to_load_table(raw.table_name, rows, raw, checksum, stamp)
-                row_count = target.load_table(raw.table_name, table)
+                row_count = target.load_table(
+                    raw.table_name,
+                    table,
+                    stage_name=snowflake_stage_object_name(raw.object_key, checksum),
+                )
             except Exception as exc:
                 failed.append(raw.object_key)
                 record = append_load_record(
                     backend,
                     {
                         "object_key": raw.object_key,
-                        "file_name": raw.file_name,
+                        "file_name": raw.object_key,
                         "file_version": raw.file_version,
                         "checksum": checksum,
                         "table_name": raw.table_name,
@@ -470,7 +567,7 @@ def load_warehouse(
                 backend,
                 {
                     "object_key": raw.object_key,
-                    "file_name": raw.file_name,
+                    "file_name": raw.object_key,
                     "file_version": raw.file_version,
                     "checksum": checksum,
                     "table_name": raw.table_name,
@@ -480,9 +577,15 @@ def load_warehouse(
                     "target": resolved.warehouse_target,
                 },
             )
-            already_loaded[(raw.object_key, checksum)] = record
+            already_loaded[manifest_key] = record
             loaded_count += 1
             results.append(record)
+        if not failed:
+            heartbeat_at = heartbeat_timestamp(backend, stamp)
+            if stamp > heartbeat_at:
+                heartbeat_at = stamp
+            record_load_heartbeat(backend, heartbeat_at)
+            target.record_heartbeat(heartbeat_at)
     finally:
         if owns_warehouse:
             target.close()

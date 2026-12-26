@@ -1,15 +1,18 @@
 {% macro to_utc(column_name) %}
+    {%- set as_text = "cast(" ~ column_name ~ " as " ~ dbt.type_string() ~ ")" -%}
     {%- if target.type == "snowflake" -%}
-        convert_timezone(
-            'UTC',
-            try_to_timestamp_tz(cast({{ column_name }} as {{ dbt.type_string() }}))
-        )::{{ dbt.type_timestamp() }}
+        case
+            when {{ as_text }} is null then null
+            when regexp_like({{ as_text }}, '.*(Z|[+-][0-9]{2}:?[0-9]{2})$')
+                then convert_timezone('UTC', try_to_timestamp_tz({{ as_text }}))::{{ dbt.type_timestamp() }}
+            else try_to_timestamp_ntz({{ as_text }})
+        end
     {%- else -%}
-        cast(
-            timezone(
-                'UTC',
-                try_cast({{ column_name }} as timestamp with time zone)
-            ) as {{ dbt.type_timestamp() }}
-        )
+        case
+            when {{ as_text }} is null then null
+            when regexp_matches({{ as_text }}, '(Z|[+-][0-9]{2}:?[0-9]{2})$')
+                then cast(timezone('UTC', try_cast({{ column_name }} as timestamp with time zone)) as {{ dbt.type_timestamp() }})
+            else try_cast({{ column_name }} as {{ dbt.type_timestamp() }})
+        end
     {%- endif -%}
 {% endmacro %}

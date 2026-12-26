@@ -7,7 +7,8 @@
   the same coverage period
 
 Worker IDs are SHA-256 hashes. Employer IDs are roster slugs. The file stores
-no person names, SSNs, or bank details.
+no person names, SSNs, or bank details. Coverage periods in file names such as
+`2024-01` decide which extract is latest when several files load in one batch.
 
 ## Columns
 

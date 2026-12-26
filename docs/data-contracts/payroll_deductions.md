@@ -7,7 +7,8 @@
   period lands as a new version
 
 Worker and payroll IDs are hashes. The file stores no person names, SSNs, or
-bank details.
+bank details. Coverage periods in file names decide the latest version for an
+employer; rows removed in a later version stay removed.
 
 ## Columns
 

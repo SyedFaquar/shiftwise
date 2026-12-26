@@ -97,7 +97,7 @@ def test_load_writes_metadata_and_is_idempotent(
     ).fetchall()
     warehouse.close()
     assert len(rows) == 1
-    assert rows[0][0] == "batch1.parquet"
+    assert rows[0][0] == key
     assert rows[0][2] == sha256_bytes(payload)
     assert rows[0][3] is not None
     manifest = load_load_manifest(storage)
@@ -136,12 +136,12 @@ def test_manifest_skip_does_not_depend_on_copy_history(
     config_again = load_pipeline_config()
     Path(config_again.duckdb_path).unlink()
     result = load_warehouse(storage=storage, config=config_again)
-    assert result["loaded"] == 0
-    assert result["skipped"] == 1
+    assert result["loaded"] == 1
+    assert result["skipped"] == 0
     warehouse = DuckDBWarehouse(config_again.duckdb_path)
     count = warehouse.connection.execute("select count(*) from raw.workers").fetchone()[0]
     warehouse.close()
-    assert count == 0
+    assert count == 1
 
 
 def test_empty_raw_creates_tables_and_is_noop(

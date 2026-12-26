@@ -29,7 +29,7 @@ already blocks `*.pem`, `*.key`, and `*.p8` is covered by local secret handling
 | --- | --- |
 | `SNOWFLAKE_ORGANIZATION_NAME` | Terraform plan and warehouse jobs |
 | `SNOWFLAKE_ACCOUNT_NAME` | Terraform plan and warehouse jobs |
-| `SNOWFLAKE_ACCOUNT` | Optional `org-account` identifier for the loader and dbt |
+| `SNOWFLAKE_ACCOUNT` | Required `org-account` identifier for the loader and dbt `prod` target |
 | `SNOWFLAKE_TERRAFORM_USER` | Terraform admin user |
 | `SNOWFLAKE_TERRAFORM_PRIVATE_KEY` | Terraform admin private key PEM |
 | `SNOWFLAKE_LOADER_PUBLIC_KEY` | Loader RSA public key |
@@ -71,6 +71,12 @@ error and does not fall back to DuckDB.
 ## Load idempotency
 
 The loader records every object in `state/load_manifest.jsonl` with status,
-row count, checksum, version, and load timestamp. Re-runs skip objects already
-marked `loaded` for the same key and checksum. Snowflake `COPY` history is not
-the source of truth; that history expires after 64 days.
+row count, checksum, version, target, and load timestamp. Re-runs skip an
+object only when that same target already recorded the key and checksum **and**
+the target warehouse table still contains the file. A DuckDB load therefore
+does not block a later Snowflake load, and deleting `dev.duckdb` reloads the
+same raw objects. Snowflake `COPY` history is not the source of truth; that
+history expires after 64 days.
+
+`SNOWFLAKE_ACCOUNT` must be the `<org>-<account>` identifier. dbt `prod` reads
+that variable directly and does not fall back to organization and account name.

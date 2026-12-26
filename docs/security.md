@@ -27,7 +27,8 @@ Shiftwise keeps credentials out of git, logs, manifests, and quarantine files.
 | `CLOUDFLARE_API_TOKEN` / `CLOUDFLARE_ACCOUNT_ID` | Environment or GitHub Secrets |
 | `TF_API_TOKEN` / `TF_TOKEN_app_terraform_io` / `TF_CLOUD_ORGANIZATION` | Environment or GitHub Secrets |
 | `BLS_API_KEY` | Optional environment or GitHub Secrets |
-| `SNOWFLAKE_ACCOUNT` / `SNOWFLAKE_ORGANIZATION_NAME` / `SNOWFLAKE_ACCOUNT_NAME` | Environment or GitHub Secrets |
+| `SNOWFLAKE_ACCOUNT` (`<org>-<account>`, required for dbt `prod`) | Environment or GitHub Secrets |
+| `SNOWFLAKE_ORGANIZATION_NAME` / `SNOWFLAKE_ACCOUNT_NAME` | Environment or GitHub Secrets |
 | `SNOWFLAKE_USER` / `SNOWFLAKE_PRIVATE_KEY` / `SNOWFLAKE_PRIVATE_KEY_PATH` | Environment or GitHub Secrets |
 | `SNOWFLAKE_TERRAFORM_USER` / `SNOWFLAKE_TERRAFORM_PRIVATE_KEY` | GitHub Secrets for Terraform plan |
 | `SNOWFLAKE_LOADER_PUBLIC_KEY` / `SNOWFLAKE_TRANSFORMER_PUBLIC_KEY` / `SNOWFLAKE_REPORTER_PUBLIC_KEY` | GitHub Secrets; public keys only |

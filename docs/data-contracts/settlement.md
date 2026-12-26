@@ -16,7 +16,7 @@ bank details.
 | `transfer_id` | hashed `xfr_` + 24 hex chars | Unique settlement grain for counts and fee totals |
 | `worker_id` | hashed `wrk_` + 24 hex chars | Repeat-user, adoption, and engagement metrics |
 | `employer_id` | string `emp_<slug>` | Employer-level transfer volume and fee revenue |
-| `transfer_ts` | timestamp | Daily and pay-period timing of earned-wage draws |
+| `transfer_ts` | timestamp | Daily and pay-period timing of earned-wage draws. Naive timestamps without an offset are treated as UTC. |
 | `amount_usd` | number > 0 | Transfer volume and outstanding advance metrics |
 | `fee_usd` | number >= 0 | Fee revenue; Shiftwise charges a flat fee per settled transfer |
 | `status` | string, `settled` | Only settled transfers enter product metrics |

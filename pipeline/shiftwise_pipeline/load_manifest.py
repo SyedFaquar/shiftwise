@@ -22,15 +22,22 @@ def load_load_manifest(storage: StorageBackend) -> list[dict[str, Any]]:
     return records
 
 
-def loaded_keys(records: list[dict[str, Any]]) -> dict[tuple[str, str], dict[str, Any]]:
-    loaded: dict[tuple[str, str], dict[str, Any]] = {}
+def loaded_keys(
+    records: list[dict[str, Any]],
+    target: str | None = None,
+) -> dict[tuple[str, str, str], dict[str, Any]]:
+    loaded: dict[tuple[str, str, str], dict[str, Any]] = {}
     for record in records:
         if record.get("status") != "loaded":
             continue
         object_key = str(record.get("object_key") or "")
         checksum = str(record.get("checksum") or "")
-        if object_key and checksum:
-            loaded[(object_key, checksum)] = record
+        record_target = str(record.get("target") or "")
+        if not object_key or not checksum or not record_target:
+            continue
+        if target is not None and record_target != target:
+            continue
+        loaded[(record_target, object_key, checksum)] = record
     return loaded
 
 

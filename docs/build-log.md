@@ -79,3 +79,7 @@ belong in `docs/adr/`.
   a config switch.
 - Expanded tests for partial Snowflake config, load idempotency, malformed
   raw objects, settlement versions, late updates, and timezone casts.
+- Fixed pre-merge review findings: target-scoped load skips, latest file
+  period and numeric versions, dropped-row handling, extract heartbeats,
+  landed JSON objects, naive UTC timestamps, full raw object keys, and
+  Snowflake `COPY INTO` safeguards.

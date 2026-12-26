@@ -9,7 +9,8 @@ Worker identifiers are SHA-256 hashes. The source stores no person names, SSNs,
 or bank details.
 
 Phase 2 adds `updated_at` on every operational table so incremental extracts
-can watermark on that column. Grain is unchanged.
+can watermark on that column. Grain is unchanged. Naive timestamps without an
+explicit offset are treated as UTC in staging.
 
 ## employers
 
