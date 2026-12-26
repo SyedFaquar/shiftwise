@@ -1,42 +1,43 @@
 -- One row = one transfer × settlement file version behind a reconciliation break
 with params as (
     select
-        {{ as_of_date() }} as as_of_date,
+        {{ reconciliation_as_of_date() }} as reconciliation_as_of,
         cast({{ var("settlement_grace_days", 3) }} as integer) as settlement_grace_days
 ),
 
-settlement_versions as (
+snapshot_versions as (
     select
-        settlements.employer_id,
-        settlements.pay_period_id,
-        settlements.file_version,
-        max(settlements.file_version_num) as file_version_num,
-        min(settlements.file_name) as file_name,
-        min(settlements.logical_file) as logical_file
-    from {{ ref("fct_settlements") }} as settlements
-    where settlements.pay_period_id is not null
+        snapshot_lines.employer_id,
+        snapshot_lines.pay_period_id,
+        snapshot_lines.snapshot_file_version as file_version,
+        snapshot_lines.snapshot_version_num as file_version_num,
+        min(snapshot_lines.file_name) as file_name,
+        min(snapshot_lines.logical_file) as logical_file
+    from {{ ref("int_settlement__snapshot_lines") }} as snapshot_lines
     group by
-        settlements.employer_id,
-        settlements.pay_period_id,
-        settlements.file_version
+        snapshot_lines.employer_id,
+        snapshot_lines.pay_period_id,
+        snapshot_lines.snapshot_file_version,
+        snapshot_lines.snapshot_version_num
 ),
 
 version_lines as (
     select
-        settlements.transfer_id,
-        settlements.worker_id,
-        settlements.employer_id,
-        settlements.pay_period_id,
-        settlements.file_version,
-        sum(settlements.amount_usd) as settled_amount_usd
-    from {{ ref("fct_settlements") }} as settlements
-    where settlements.pay_period_id is not null
+        snapshot_lines.transfer_id,
+        snapshot_lines.worker_id,
+        snapshot_lines.employer_id,
+        snapshot_lines.pay_period_id,
+        snapshot_lines.settlement_pay_period_id,
+        snapshot_lines.snapshot_file_version as file_version,
+        sum(snapshot_lines.amount_usd) as settled_amount_usd
+    from {{ ref("int_settlement__snapshot_lines") }} as snapshot_lines
     group by
-        settlements.transfer_id,
-        settlements.worker_id,
-        settlements.employer_id,
-        settlements.pay_period_id,
-        settlements.file_version
+        snapshot_lines.transfer_id,
+        snapshot_lines.worker_id,
+        snapshot_lines.employer_id,
+        snapshot_lines.pay_period_id,
+        snapshot_lines.settlement_pay_period_id,
+        snapshot_lines.snapshot_file_version
 ),
 
 period_transfers as (
@@ -48,7 +49,6 @@ period_transfers as (
         transfers.amount_usd as transfer_amount_usd,
         transfers.status as transfer_status
     from {{ ref("fct_ewa_transfers") }} as transfers
-    where transfers.pay_period_id is not null
 ),
 
 transfer_breaks as (
@@ -57,10 +57,10 @@ transfer_breaks as (
         period_transfers.worker_id,
         period_transfers.employer_id,
         period_transfers.pay_period_id,
-        settlement_versions.logical_file,
-        settlement_versions.file_name,
-        settlement_versions.file_version,
-        settlement_versions.file_version_num,
+        snapshot_versions.logical_file,
+        snapshot_versions.file_name,
+        snapshot_versions.file_version,
+        snapshot_versions.file_version_num,
         period_transfers.transfer_amount_usd,
         version_lines.settled_amount_usd,
         period_transfers.transfer_amount_usd
@@ -76,25 +76,28 @@ transfer_breaks as (
                 > period_transfers.transfer_amount_usd then 'over_settlement'
             else 'amount_mismatch'
         end as break_reason
-    from settlement_versions
+    from snapshot_versions
     inner join period_transfers
-        on settlement_versions.employer_id = period_transfers.employer_id
-            and settlement_versions.pay_period_id = period_transfers.pay_period_id
+        on snapshot_versions.employer_id = period_transfers.employer_id
+            and snapshot_versions.pay_period_id = period_transfers.pay_period_id
     left join version_lines
         on period_transfers.transfer_id = version_lines.transfer_id
-            and settlement_versions.pay_period_id = version_lines.pay_period_id
-            and settlement_versions.file_version = version_lines.file_version
-    where (
-        period_transfers.transfer_status <> 'reversed'
+            and snapshot_versions.pay_period_id = version_lines.pay_period_id
+            and snapshot_versions.file_version = version_lines.file_version
+    where snapshot_versions.pay_period_id <> 'unmapped'
         and (
-            version_lines.settled_amount_usd is null
-            or version_lines.settled_amount_usd <> period_transfers.transfer_amount_usd
+            (
+                period_transfers.transfer_status <> 'reversed'
+                and (
+                    version_lines.settled_amount_usd is null
+                    or version_lines.settled_amount_usd <> period_transfers.transfer_amount_usd
+                )
+            )
+            or (
+                period_transfers.transfer_status = 'reversed'
+                and version_lines.settled_amount_usd is not null
+            )
         )
-    )
-    or (
-        period_transfers.transfer_status = 'reversed'
-        and version_lines.settled_amount_usd is not null
-    )
 ),
 
 unknown_breaks as (
@@ -103,22 +106,71 @@ unknown_breaks as (
         version_lines.worker_id,
         version_lines.employer_id,
         version_lines.pay_period_id,
-        settlement_versions.logical_file,
-        settlement_versions.file_name,
-        settlement_versions.file_version,
-        settlement_versions.file_version_num,
+        snapshot_versions.logical_file,
+        snapshot_versions.file_name,
+        snapshot_versions.file_version,
+        snapshot_versions.file_version_num,
         cast(null as {{ dbt.type_numeric() }}) as transfer_amount_usd,
         version_lines.settled_amount_usd,
         0 - version_lines.settled_amount_usd as difference_usd,
         'unknown_transfer' as break_reason
     from version_lines
-    inner join settlement_versions
-        on version_lines.employer_id = settlement_versions.employer_id
-            and version_lines.pay_period_id = settlement_versions.pay_period_id
-            and version_lines.file_version = settlement_versions.file_version
+    inner join snapshot_versions
+        on version_lines.employer_id = snapshot_versions.employer_id
+            and version_lines.pay_period_id = snapshot_versions.pay_period_id
+            and version_lines.file_version = snapshot_versions.file_version
     left join period_transfers
         on version_lines.transfer_id = period_transfers.transfer_id
     where period_transfers.transfer_id is null
+        and version_lines.pay_period_id <> 'unmapped'
+),
+
+wrong_period_breaks as (
+    select
+        version_lines.transfer_id,
+        version_lines.worker_id,
+        version_lines.employer_id,
+        version_lines.pay_period_id,
+        snapshot_versions.logical_file,
+        snapshot_versions.file_name,
+        snapshot_versions.file_version,
+        snapshot_versions.file_version_num,
+        period_transfers.transfer_amount_usd,
+        version_lines.settled_amount_usd,
+        'wrong_pay_period' as break_reason,
+        0 - version_lines.settled_amount_usd as difference_usd
+    from version_lines
+    inner join snapshot_versions
+        on version_lines.employer_id = snapshot_versions.employer_id
+            and version_lines.pay_period_id = snapshot_versions.pay_period_id
+            and version_lines.file_version = snapshot_versions.file_version
+    inner join period_transfers
+        on version_lines.transfer_id = period_transfers.transfer_id
+    where version_lines.pay_period_id <> 'unmapped'
+        and period_transfers.pay_period_id is not null
+        and period_transfers.pay_period_id <> version_lines.pay_period_id
+),
+
+outside_period_breaks as (
+    select
+        version_lines.transfer_id,
+        version_lines.worker_id,
+        version_lines.employer_id,
+        version_lines.pay_period_id,
+        snapshot_versions.logical_file,
+        snapshot_versions.file_name,
+        snapshot_versions.file_version,
+        snapshot_versions.file_version_num,
+        cast(null as {{ dbt.type_numeric() }}) as transfer_amount_usd,
+        version_lines.settled_amount_usd,
+        0 - version_lines.settled_amount_usd as difference_usd,
+        'outside_pay_period' as break_reason
+    from version_lines
+    inner join snapshot_versions
+        on version_lines.employer_id = snapshot_versions.employer_id
+            and version_lines.pay_period_id = snapshot_versions.pay_period_id
+            and version_lines.file_version = snapshot_versions.file_version
+    where version_lines.settlement_pay_period_id is null
 ),
 
 missing_file_breaks as (
@@ -139,17 +191,18 @@ missing_file_breaks as (
     inner join {{ ref("dim_pay_period") }} as pay_periods
         on period_transfers.pay_period_id = pay_periods.pay_period_id
     cross join params
-    left join settlement_versions
-        on period_transfers.employer_id = settlement_versions.employer_id
-            and period_transfers.pay_period_id = settlement_versions.pay_period_id
+    left join snapshot_versions
+        on period_transfers.employer_id = snapshot_versions.employer_id
+            and period_transfers.pay_period_id = snapshot_versions.pay_period_id
     where period_transfers.transfer_status <> 'reversed'
-        and settlement_versions.pay_period_id is null
+        and period_transfers.pay_period_id is not null
+        and snapshot_versions.pay_period_id is null
         and pay_periods.pay_date is not null
         and {{ dbt.dateadd(
             "day",
             "params.settlement_grace_days",
             "pay_periods.pay_date"
-        ) }} < params.as_of_date
+        ) }} < params.reconciliation_as_of
 )
 
 select
@@ -181,6 +234,36 @@ select
     unknown_breaks.difference_usd,
     unknown_breaks.break_reason
 from unknown_breaks
+union all
+select
+    wrong_period_breaks.transfer_id,
+    wrong_period_breaks.worker_id,
+    wrong_period_breaks.employer_id,
+    wrong_period_breaks.pay_period_id,
+    wrong_period_breaks.logical_file,
+    wrong_period_breaks.file_name,
+    wrong_period_breaks.file_version,
+    wrong_period_breaks.file_version_num,
+    wrong_period_breaks.transfer_amount_usd,
+    wrong_period_breaks.settled_amount_usd,
+    wrong_period_breaks.difference_usd,
+    wrong_period_breaks.break_reason
+from wrong_period_breaks
+union all
+select
+    outside_period_breaks.transfer_id,
+    outside_period_breaks.worker_id,
+    outside_period_breaks.employer_id,
+    outside_period_breaks.pay_period_id,
+    outside_period_breaks.logical_file,
+    outside_period_breaks.file_name,
+    outside_period_breaks.file_version,
+    outside_period_breaks.file_version_num,
+    outside_period_breaks.transfer_amount_usd,
+    outside_period_breaks.settled_amount_usd,
+    outside_period_breaks.difference_usd,
+    outside_period_breaks.break_reason
+from outside_period_breaks
 union all
 select
     missing_file_breaks.transfer_id,

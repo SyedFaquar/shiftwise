@@ -129,3 +129,6 @@ belong in `docs/adr/`.
   late payroll runs; missing past-due settlement files fail reconciliation;
   breaks cover unknown and reversed-still-settled lines; `as_of` no longer
   leaks future reversals; deduction files are authoritative for a payroll run.
+- Second review pass: settlement snapshots resolve each logical file's own
+  version, reconciliation uses `reconciliation_as_of` instead of the Maryland
+  report `as_of`, and unmapped or wrong-period settlement lines emit breaks.

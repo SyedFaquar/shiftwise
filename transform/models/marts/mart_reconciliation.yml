@@ -35,7 +35,7 @@ models:
         tests:
           - accepted_values:
               arguments:
-                values: ["balanced", "break", "missing_settlement_file"]
+                values: ["balanced", "break", "missing_settlement_file", "outside_pay_period"]
       - name: is_latest_file_version
         tests:
           - not_null

@@ -28,6 +28,8 @@ models:
                   - unknown_transfer
                   - reversed_still_settled
                   - missing_settlement_file
+                  - outside_pay_period
+                  - wrong_pay_period
     tests:
       - dbt_utils.unique_combination_of_columns:
           arguments:

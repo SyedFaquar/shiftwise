@@ -33,8 +33,7 @@ from shiftwise_pipeline.storage import LocalStorage
 TRANSFER_UNKNOWN = "xfr_dddddddddddddddddddddddd"
 RUN_OPEN = "pay_bbbbbbbbbbbbbbbbbbbbbbbb"
 BALANCE_SUM_RE = re.compile(
-    r"sum\(\s*(?:distinct\s+)?(?:[a-zA-Z0-9_]+\.)?[a-zA-Z0-9_]*"
-    r"(?:balance|still_owed|outstanding|running)[a-zA-Z0-9_]*\s*\)",
+    r"sum\s*\([^)]*(?:balance|still_owed|outstanding|running)[^)]*\)",
     re.IGNORECASE,
 )
 
@@ -119,9 +118,14 @@ def test_late_payroll_run_populates_pay_period_id(
         "settled",
         "2025-10-10T18:00:00+00:00",
     )
-    _insert_settlement(connection, TRANSFER_A, WORKER_MD, "50.00", "v1")
     connection.close()
-    _build(config.duckdb_path)
+    _ensure_path()
+    deps = _run_dbt(["deps"], config.duckdb_path)
+    assert deps.returncode == 0, deps.stdout + deps.stderr
+    # No settlement file yet, so Maryland settlement tie-out is out of scope
+    # for this incremental pay-period assignment check.
+    first = _run_dbt(["build", "--exclude", "rpt_md_tieout"], config.duckdb_path)
+    assert first.returncode == 0, first.stdout + first.stderr
     connection = duckdb.connect(str(config.duckdb_path))
     before = connection.execute(
         "select pay_period_id from marts.fct_ewa_transfers where transfer_id = ?",
@@ -225,7 +229,10 @@ def test_open_pay_period_without_settlement_does_not_fail(
         transfer_ts="2026-06-25T18:00:00+00:00",
     )
     connection.close()
-    _build(config.duckdb_path, extra_args=["--vars", "{as_of: 2026-07-01}"])
+    _build(
+        config.duckdb_path,
+        extra_args=["--vars", "{as_of: 2026-07-01, reconciliation_as_of: 2026-07-01}"],
+    )
     connection = duckdb.connect(str(config.duckdb_path), read_only=True)
     recon_rows = connection.execute("select count(*) from marts.mart_reconciliation").fetchone()[0]
     connection.close()
@@ -345,6 +352,8 @@ def test_balance_sum_guard_catches_aliased_and_running_sums() -> None:
     assert BALANCE_SUM_RE.search("select sum(recon.still_owed_usd) from marts.mart_reconciliation")
     assert BALANCE_SUM_RE.search("select sum(running_balance) from somewhere")
     assert BALANCE_SUM_RE.search("select sum(distinct outstanding_balance_usd) from t")
+    wrapped = "select sum(coalesce(still_owed_usd, 0)) from marts.mart_reconciliation"
+    assert BALANCE_SUM_RE.search(wrapped)
     models = list((TRANSFORM / "models" / "marts").glob("*.sql"))
     models.extend((TRANSFORM / "models" / "reports").glob("*.sql"))
     offenders = [

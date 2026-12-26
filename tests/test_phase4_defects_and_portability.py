@@ -35,8 +35,7 @@ DUCKDB_ONLY_PATTERNS = (
     "regexp_matches(",
 )
 BALANCE_SUM_RE = re.compile(
-    r"sum\(\s*(?:distinct\s+)?(?:[a-zA-Z0-9_]+\.)?[a-zA-Z0-9_]*"
-    r"(?:balance|still_owed|outstanding|running)[a-zA-Z0-9_]*\s*\)",
+    r"sum\s*\([^)]*(?:balance|still_owed|outstanding|running)[^)]*\)",
     re.IGNORECASE,
 )
 

@@ -1,0 +1,36 @@
+version: 2
+
+models:
+  - name: int_settlement__snapshot_lines
+    description: >
+      One row = one settlement line in one period snapshot version. Snapshot N
+      uses each logical file's highest version less than or equal to N.
+    columns:
+      - name: transfer_id
+        tests:
+          - not_null
+      - name: employer_id
+        tests:
+          - not_null
+      - name: pay_period_id
+        tests:
+          - not_null
+      - name: logical_file
+        tests:
+          - not_null
+      - name: snapshot_file_version
+        tests:
+          - not_null
+      - name: snapshot_version_num
+        tests:
+          - not_null
+      - name: is_latest_snapshot
+        tests:
+          - not_null
+    tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns:
+              - transfer_id
+              - logical_file
+              - snapshot_file_version

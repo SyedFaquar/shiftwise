@@ -1,7 +1,8 @@
 -- Fail if any mart or report model sums a balance, still-owed, outstanding,
--- or running-balance column. The scan reads graph.nodes so aliased expressions
--- such as sum(recon.still_owed_usd) are caught.
-{% set pattern = "sum\\s*\\(\\s*(?:distinct\\s+)?(?:[a-zA-Z0-9_]+\\.)?[a-zA-Z0-9_]*(?:balance|still_owed|outstanding|running)[a-zA-Z0-9_]*\\s*\\)" %}
+-- or running-balance column. The scan reads graph.nodes so aliased and wrapped
+-- expressions such as sum(recon.still_owed_usd) and sum(coalesce(still_owed_usd, 0))
+-- are caught.
+{% set pattern = "sum\\s*\\([^)]*(?:balance|still_owed|outstanding|running)[^)]*\\)" %}
 {% set offenders = [] %}
 {% if execute %}
     {% for node in graph.nodes.values() %}

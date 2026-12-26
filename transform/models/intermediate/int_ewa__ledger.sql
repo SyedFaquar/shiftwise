@@ -14,29 +14,16 @@ with transfers as (
     from {{ ref("fct_ewa_transfers") }} as transfer_rows
 ),
 
-latest_versions as (
-    select
-        settlements.employer_id,
-        settlements.pay_period_id,
-        max(settlements.file_version_num) as latest_file_version_num
-    from {{ ref("fct_settlements") }} as settlements
-    group by
-        settlements.employer_id,
-        settlements.pay_period_id
-),
-
 latest_settlements as (
     select
-        settlements.transfer_id,
-        sum(settlements.amount_usd) as settled_amount_usd,
-        sum(settlements.fee_usd) as settled_fee_usd,
+        snapshot_lines.transfer_id,
+        sum(snapshot_lines.amount_usd) as settled_amount_usd,
+        sum(snapshot_lines.fee_usd) as settled_fee_usd,
         count(*) as settlement_line_count
-    from {{ ref("fct_settlements") }} as settlements
-    inner join latest_versions
-        on settlements.employer_id = latest_versions.employer_id
-            and settlements.pay_period_id = latest_versions.pay_period_id
-            and settlements.file_version_num = latest_versions.latest_file_version_num
-    group by settlements.transfer_id
+    from {{ ref("int_settlement__snapshot_lines") }} as snapshot_lines
+    where snapshot_lines.is_latest_snapshot
+        and snapshot_lines.pay_period_id <> 'unmapped'
+    group by snapshot_lines.transfer_id
 ),
 
 period_deductions as (

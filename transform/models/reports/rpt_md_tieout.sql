@@ -64,37 +64,25 @@ multi_advance as (
         fact_activity.pay_period_id
 ),
 
-latest_versions as (
-    select
-        settlements.employer_id,
-        settlements.pay_period_id,
-        max(settlements.file_version_num) as latest_file_version_num
-    from {{ ref("fct_settlements") }} as settlements
-    group by
-        settlements.employer_id,
-        settlements.pay_period_id
-),
-
 latest_settlements as (
     select
-        settlements.transfer_id,
-        settlements.amount_usd,
-        settlements.fee_usd,
+        snapshot_lines.transfer_id,
+        snapshot_lines.amount_usd,
+        snapshot_lines.fee_usd,
+        snapshot_lines.pay_period_id,
+        snapshot_lines.snapshot_version_num as file_version_num,
         transfers.status as transfer_status,
         transfers.updated_at as transfer_updated_at
-    from {{ ref("fct_settlements") }} as settlements
-    inner join latest_versions
-        on settlements.employer_id = latest_versions.employer_id
-            and settlements.pay_period_id is not distinct from latest_versions.pay_period_id
-            and settlements.file_version_num = latest_versions.latest_file_version_num
+    from {{ ref("int_settlement__snapshot_lines") }} as snapshot_lines
     inner join maryland_workers
-        on settlements.worker_id = maryland_workers.worker_id
+        on snapshot_lines.worker_id = maryland_workers.worker_id
     left join {{ ref("fct_ewa_transfers") }} as transfers
-        on settlements.transfer_id = transfers.transfer_id
+        on snapshot_lines.transfer_id = transfers.transfer_id
     cross join params
-    where settlements.transfer_date >= params.period_start
-        and settlements.transfer_date <= params.period_end
-        and settlements.transfer_date <= params.as_of_date
+    where snapshot_lines.is_latest_snapshot
+        and snapshot_lines.transfer_date >= params.period_start
+        and snapshot_lines.transfer_date <= params.period_end
+        and snapshot_lines.transfer_date <= params.as_of_date
 ),
 
 completed_settlements as (
@@ -122,9 +110,10 @@ flagged_reversed_breaks as (
     from {{ ref("mart_reconciliation_breaks") }} as breaks
     inner join latest_settlements
         on breaks.transfer_id = latest_settlements.transfer_id
-    inner join latest_versions
-        on breaks.pay_period_id = latest_versions.pay_period_id
-            and breaks.file_version_num = latest_versions.latest_file_version_num
+    inner join latest_settlements as latest_break_lines
+        on breaks.transfer_id = latest_break_lines.transfer_id
+            and breaks.pay_period_id = latest_break_lines.pay_period_id
+            and breaks.file_version_num = latest_break_lines.file_version_num
     cross join params
     where breaks.break_reason = 'reversed_still_settled'
         and latest_settlements.transfer_status = 'reversed'

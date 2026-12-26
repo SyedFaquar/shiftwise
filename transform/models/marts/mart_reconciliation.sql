@@ -1,7 +1,7 @@
 -- One row = one pay period × employer × settlement file version
 with params as (
     select
-        {{ as_of_date() }} as as_of_date,
+        {{ reconciliation_as_of_date() }} as reconciliation_as_of,
         cast({{ var("settlement_grace_days", 3) }} as integer) as settlement_grace_days
 ),
 
@@ -13,31 +13,21 @@ transfer_periods as (
     where transfers.pay_period_id is not null
 ),
 
-settlement_versions as (
+snapshot_versions as (
     select
-        settlements.employer_id,
-        settlements.pay_period_id,
-        settlements.file_version,
-        max(settlements.file_version_num) as file_version_num,
-        min(settlements.logical_file) as logical_file,
-        min(settlements.file_name) as file_name
-    from {{ ref("fct_settlements") }} as settlements
-    where settlements.pay_period_id is not null
+        snapshot_lines.employer_id,
+        snapshot_lines.pay_period_id,
+        snapshot_lines.snapshot_file_version as file_version,
+        snapshot_lines.snapshot_version_num as file_version_num,
+        min(snapshot_lines.logical_file) as logical_file,
+        min(snapshot_lines.file_name) as file_name,
+        max(case when snapshot_lines.is_latest_snapshot then 1 else 0 end) as is_latest_flag
+    from {{ ref("int_settlement__snapshot_lines") }} as snapshot_lines
     group by
-        settlements.employer_id,
-        settlements.pay_period_id,
-        settlements.file_version
-),
-
-latest_versions as (
-    select
-        settlement_versions.employer_id,
-        settlement_versions.pay_period_id,
-        max(settlement_versions.file_version_num) as latest_file_version_num
-    from settlement_versions
-    group by
-        settlement_versions.employer_id,
-        settlement_versions.pay_period_id
+        snapshot_lines.employer_id,
+        snapshot_lines.pay_period_id,
+        snapshot_lines.snapshot_file_version,
+        snapshot_lines.snapshot_version_num
 ),
 
 period_transfers as (
@@ -70,29 +60,29 @@ period_deductions as (
 
 version_settlements as (
     select
-        settlements.employer_id,
-        settlements.pay_period_id,
-        settlements.file_version,
-        sum(settlements.amount_usd) as settled_usd,
+        snapshot_lines.employer_id,
+        snapshot_lines.pay_period_id,
+        snapshot_lines.snapshot_file_version as file_version,
+        sum(snapshot_lines.amount_usd) as settled_usd,
         count(*) as settlement_line_count
-    from {{ ref("fct_settlements") }} as settlements
+    from {{ ref("int_settlement__snapshot_lines") }} as snapshot_lines
     group by
-        settlements.employer_id,
-        settlements.pay_period_id,
-        settlements.file_version
+        snapshot_lines.employer_id,
+        snapshot_lines.pay_period_id,
+        snapshot_lines.snapshot_file_version
 ),
 
 settled_rows as (
     select
-        settlement_versions.pay_period_id,
-        settlement_versions.employer_id,
+        snapshot_versions.pay_period_id,
+        snapshot_versions.employer_id,
         pay_periods.pay_date,
         pay_periods.period_start,
         pay_periods.period_end,
-        settlement_versions.logical_file,
-        settlement_versions.file_name,
-        settlement_versions.file_version,
-        settlement_versions.file_version_num,
+        snapshot_versions.logical_file,
+        snapshot_versions.file_name,
+        snapshot_versions.file_version,
+        snapshot_versions.file_version_num,
         coalesce(period_transfers.transfers_paid_usd, 0) as transfers_paid_usd,
         coalesce(period_deductions.deducted_usd, 0) as deducted_usd,
         coalesce(version_settlements.settled_usd, 0) as settled_usd,
@@ -101,29 +91,26 @@ settled_rows as (
         coalesce(period_transfers.transfers_paid_usd, 0)
         - coalesce(version_settlements.settled_usd, 0) as difference_usd,
         case
+            when snapshot_versions.pay_period_id = 'unmapped' then 'outside_pay_period'
             when coalesce(period_transfers.transfers_paid_usd, 0)
                 - coalesce(version_settlements.settled_usd, 0) = 0
                 then 'balanced'
             else 'break'
         end as reconciliation_status,
-        settlement_versions.file_version_num = latest_versions.latest_file_version_num
-            as is_latest_file_version
-    from settlement_versions
+        snapshot_versions.is_latest_flag = 1 as is_latest_file_version
+    from snapshot_versions
     left join {{ ref("dim_pay_period") }} as pay_periods
-        on settlement_versions.pay_period_id = pay_periods.pay_period_id
-    inner join latest_versions
-        on settlement_versions.employer_id = latest_versions.employer_id
-            and settlement_versions.pay_period_id = latest_versions.pay_period_id
+        on snapshot_versions.pay_period_id = pay_periods.pay_period_id
     left join period_transfers
-        on settlement_versions.employer_id = period_transfers.employer_id
-            and settlement_versions.pay_period_id = period_transfers.pay_period_id
+        on snapshot_versions.employer_id = period_transfers.employer_id
+            and snapshot_versions.pay_period_id = period_transfers.pay_period_id
     left join period_deductions
-        on settlement_versions.employer_id = period_deductions.employer_id
-            and settlement_versions.pay_period_id = period_deductions.pay_period_id
+        on snapshot_versions.employer_id = period_deductions.employer_id
+            and snapshot_versions.pay_period_id = period_deductions.pay_period_id
     left join version_settlements
-        on settlement_versions.employer_id = version_settlements.employer_id
-            and settlement_versions.pay_period_id = version_settlements.pay_period_id
-            and settlement_versions.file_version = version_settlements.file_version
+        on snapshot_versions.employer_id = version_settlements.employer_id
+            and snapshot_versions.pay_period_id = version_settlements.pay_period_id
+            and snapshot_versions.file_version = version_settlements.file_version
 ),
 
 missing_file_rows as (
@@ -155,17 +142,17 @@ missing_file_rows as (
     left join period_deductions
         on transfer_periods.employer_id = period_deductions.employer_id
             and transfer_periods.pay_period_id = period_deductions.pay_period_id
-    left join latest_versions
-        on transfer_periods.employer_id = latest_versions.employer_id
-            and transfer_periods.pay_period_id = latest_versions.pay_period_id
-    where latest_versions.pay_period_id is null
+    left join snapshot_versions
+        on transfer_periods.employer_id = snapshot_versions.employer_id
+            and transfer_periods.pay_period_id = snapshot_versions.pay_period_id
+    where snapshot_versions.pay_period_id is null
         and coalesce(period_transfers.transfers_paid_usd, 0) <> 0
         and pay_periods.pay_date is not null
         and {{ dbt.dateadd(
             "day",
             "params.settlement_grace_days",
             "pay_periods.pay_date"
-        ) }} < params.as_of_date
+        ) }} < params.reconciliation_as_of
 )
 
 select
