@@ -52,6 +52,7 @@ def test_staging_yaml_starts_with_grain_statement() -> None:
 def test_sources_declare_freshness_thresholds() -> None:
     text = (TRANSFORM / "models" / "staging" / "sources.yml").read_text(encoding="utf-8")
     assert "loaded_at_field: _loaded_at" in text
+    assert "config:" in text
     assert "pipeline_heartbeat" in text
     assert "count: 26, period: hour" in text
     assert "count: 50, period: hour" in text

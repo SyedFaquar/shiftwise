@@ -105,3 +105,8 @@ belong in `docs/adr/`.
   before the offset now parse as timezone-aware, loader sessions force UTC,
   and raw-row inserts commit with `loaded_files` so an interrupted load
   cannot duplicate rows.
+- Replaced DuckDB `starts_with` in `file_version_number` with a portable
+  `left(...)` prefix check so Snowflake prod can build HR and payroll
+  staging models.
+- Moved source `freshness` and loaded-at settings under `config` so dbt 1.12
+  builds without `PropertyMovedToConfigDeprecation` warnings.
