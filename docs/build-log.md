@@ -62,3 +62,20 @@ belong in `docs/adr/`.
   IDs as metadata-only rejections, allowed previously quarantined files to
   land after a contract update, and stopped sniffing non-data files such
   as `README.md`.
+
+## 2026-12-26 — Phase 3: Warehouse foundation
+
+- Added Snowflake Terraform for `SHIFTWISE`, layer schemas, an `XSMALL`
+  warehouse, a monthly credit monitor, least-privilege roles, and RSA
+  key-pair service users. Remote state uses HCP workspace
+  `shiftwise-snowflake`.
+- Implemented `make load` with a DuckDB default and a Snowflake `PUT` /
+  `COPY INTO` path. Idempotency uses `state/load_manifest.jsonl` so re-runs
+  stay no-ops after Snowflake's 64-day `COPY` history window.
+- Initialized the dbt project with DuckDB `dev` and Snowflake `prod`
+  targets, source freshness, and `stg_` models for operational tables, BLS
+  JOLTS, and landed files. Settlement staging keeps every file version.
+- Accepted ADR 0004: DuckDB locally, Snowflake in prod, MotherDuck later as
+  a config switch.
+- Expanded tests for partial Snowflake config, load idempotency, malformed
+  raw objects, settlement versions, late updates, and timezone casts.

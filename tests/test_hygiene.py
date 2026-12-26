@@ -22,6 +22,7 @@ REQUIRED_IGNORE_PATTERNS = (
     ".terraform/",
     "*.pem",
     "*.key",
+    "*.p8",
     "*credentials*",
     "*secret*",
 )

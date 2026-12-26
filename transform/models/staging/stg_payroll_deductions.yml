@@ -1,0 +1,27 @@
+version: 2
+
+models:
+  - name: stg_payroll_deductions
+    description: "One row = one worker payroll deduction in the latest payroll deduction file"
+    columns:
+      - name: payroll_line_id
+        tests:
+          - not_null
+          - unique
+      - name: payroll_run_id
+        tests:
+          - not_null
+      - name: worker_id
+        tests:
+          - not_null
+      - name: employer_id
+        tests:
+          - not_null
+      - name: loaded_at
+        tests:
+          - not_null
+    tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns:
+              - payroll_line_id

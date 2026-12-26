@@ -1,0 +1,58 @@
+version: 2
+
+sources:
+  - name: raw
+    description: Append-only warehouse tables loaded from raw object storage.
+    schema: "{{ 'RAW' if target.type == 'snowflake' else 'raw' }}"
+    database: "{{ env_var('SNOWFLAKE_DATABASE', 'SHIFTWISE') if target.type == 'snowflake' else target.database }}"
+    loaded_at_field: _loaded_at
+    tables:
+      - name: employers
+        description: Operational employer extracts.
+        freshness:
+          warn_after: {count: 26, period: hour}
+          error_after: {count: 50, period: hour}
+      - name: workers
+        description: Operational worker extracts.
+        freshness:
+          warn_after: {count: 26, period: hour}
+          error_after: {count: 50, period: hour}
+      - name: shifts
+        description: Operational shift extracts.
+        freshness:
+          warn_after: {count: 26, period: hour}
+          error_after: {count: 50, period: hour}
+      - name: transfers
+        description: Operational transfer extracts.
+        freshness:
+          warn_after: {count: 26, period: hour}
+          error_after: {count: 50, period: hour}
+      - name: payroll_runs
+        description: Operational payroll run extracts.
+        freshness:
+          warn_after: {count: 26, period: hour}
+          error_after: {count: 50, period: hour}
+      - name: payroll_lines
+        description: Operational payroll line extracts.
+        freshness:
+          warn_after: {count: 26, period: hour}
+          error_after: {count: 50, period: hour}
+      - name: client_hr_extract
+        description: Landed client HR extract files.
+        freshness:
+          warn_after: {count: 8, period: day}
+          error_after: {count: 10, period: day}
+      - name: settlement_files
+        description: Landed settlement files. Every file version is retained.
+        freshness:
+          warn_after: {count: 8, period: day}
+          error_after: {count: 10, period: day}
+      - name: payroll_deductions
+        description: Landed payroll deduction files.
+        freshness:
+          warn_after: {count: 8, period: day}
+          error_after: {count: 10, period: day}
+      - name: bls_jolts
+        description: Monthly BLS JOLTS quits-by-industry extracts.
+        freshness:
+          warn_after: {count: 40, period: day}

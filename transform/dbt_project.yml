@@ -1,0 +1,21 @@
+name: shiftwise
+version: "0.3.0"
+config-version: 2
+
+profile: shiftwise
+
+model-paths: ["models"]
+macro-paths: ["macros"]
+seed-paths: ["seeds"]
+test-paths: ["tests"]
+analysis-paths: ["analyses"]
+target-path: target
+clean-targets:
+  - target
+  - dbt_packages
+
+models:
+  shiftwise:
+    staging:
+      +schema: staging
+      +materialized: view

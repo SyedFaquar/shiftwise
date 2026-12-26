@@ -13,7 +13,7 @@ on:
       - ".github/workflows/terraform.yml"
 
 jobs:
-  terraform:
+  terraform-r2:
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -60,6 +60,71 @@ jobs:
           set -euo pipefail
           if [ -z "${CLOUDFLARE_API_TOKEN}" ] || [ -z "${TF_TOKEN_app_terraform_io}" ] || [ -z "${TF_CLOUD_ORGANIZATION}" ] || [ -z "${TF_VAR_cloudflare_account_id}" ]; then
             echo "Cloudflare or HCP Terraform secrets are not configured; skipping terraform plan."
+            exit 0
+          fi
+          terraform init -input=false
+          terraform plan -input=false -no-color
+
+  terraform-snowflake:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: infra/terraform/snowflake
+    steps:
+      - name: Check out repository
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          CHECKOUT_REF: ${{ github.event_name == 'pull_request' && format('refs/pull/{0}/merge', github.event.pull_request.number) || github.ref_name }}
+        working-directory: .
+        run: |
+          set -euo pipefail
+          # This repository uses Git SHA-256 object IDs. actions/checkout runs
+          # `git init` with the default SHA-1 format, then fetch fails with
+          # "mismatched algorithms: client sha1; server sha256".
+          git init --object-format=sha256
+          git remote add origin "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          git fetch --depth=1 origin "${CHECKOUT_REF}"
+          git checkout --detach FETCH_HEAD
+
+      - name: Install Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.10.5"
+          terraform_wrapper: false
+
+      - name: Terraform fmt
+        run: terraform fmt -check -recursive
+
+      - name: Terraform init without remote backend
+        run: terraform init -backend=false -input=false
+
+      - name: Terraform validate
+        env:
+          TF_VAR_snowflake_organization_name: validate
+          TF_VAR_snowflake_account_name: validate
+          TF_VAR_snowflake_user: validate
+          TF_VAR_snowflake_private_key: validate
+          TF_VAR_loader_rsa_public_key: validate
+          TF_VAR_transformer_rsa_public_key: validate
+          TF_VAR_reporter_rsa_public_key: validate
+        run: terraform validate
+
+      - name: Terraform plan
+        env:
+          TF_API_TOKEN: ${{ secrets.TF_API_TOKEN }}
+          TF_TOKEN_app_terraform_io: ${{ secrets.TF_API_TOKEN }}
+          TF_CLOUD_ORGANIZATION: ${{ secrets.TF_CLOUD_ORGANIZATION }}
+          TF_VAR_snowflake_organization_name: ${{ secrets.SNOWFLAKE_ORGANIZATION_NAME }}
+          TF_VAR_snowflake_account_name: ${{ secrets.SNOWFLAKE_ACCOUNT_NAME }}
+          TF_VAR_snowflake_user: ${{ secrets.SNOWFLAKE_TERRAFORM_USER }}
+          TF_VAR_snowflake_private_key: ${{ secrets.SNOWFLAKE_TERRAFORM_PRIVATE_KEY }}
+          TF_VAR_loader_rsa_public_key: ${{ secrets.SNOWFLAKE_LOADER_PUBLIC_KEY }}
+          TF_VAR_transformer_rsa_public_key: ${{ secrets.SNOWFLAKE_TRANSFORMER_PUBLIC_KEY }}
+          TF_VAR_reporter_rsa_public_key: ${{ secrets.SNOWFLAKE_REPORTER_PUBLIC_KEY }}
+        run: |
+          set -euo pipefail
+          if [ -z "${TF_TOKEN_app_terraform_io}" ] || [ -z "${TF_CLOUD_ORGANIZATION}" ] || [ -z "${TF_VAR_snowflake_organization_name}" ] || [ -z "${TF_VAR_snowflake_account_name}" ] || [ -z "${TF_VAR_snowflake_user}" ] || [ -z "${TF_VAR_snowflake_private_key}" ] || [ -z "${TF_VAR_loader_rsa_public_key}" ] || [ -z "${TF_VAR_transformer_rsa_public_key}" ] || [ -z "${TF_VAR_reporter_rsa_public_key}" ]; then
+            echo "Snowflake or HCP Terraform secrets are not configured; skipping terraform plan."
             exit 0
           fi
           terraform init -input=false

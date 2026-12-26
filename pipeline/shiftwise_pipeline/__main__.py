@@ -1,4 +1,4 @@
-"""CLI for Phase 2 extract and land jobs."""
+"""CLI for extract, land, and warehouse load jobs."""
 
 from __future__ import annotations
 
@@ -9,13 +9,17 @@ import sys
 from shiftwise_pipeline.extract_bls import extract_bls
 from shiftwise_pipeline.extract_supabase import extract_supabase
 from shiftwise_pipeline.land_files import land_files
+from shiftwise_pipeline.load_warehouse import load_warehouse
 from shiftwise_pipeline.redact import redact_exception
 from shiftwise_pipeline.storage import get_storage
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Shiftwise Phase 2 extract and landing jobs.")
-    parser.add_argument("command", choices=("extract", "land", "extract-supabase", "extract-bls"))
+    parser = argparse.ArgumentParser(description="Shiftwise extract, landing, and warehouse jobs.")
+    parser.add_argument(
+        "command",
+        choices=("extract", "land", "load", "extract-supabase", "extract-bls"),
+    )
     args = parser.parse_args()
     try:
         storage = get_storage()
@@ -29,6 +33,9 @@ def main() -> None:
         if args.command == "land":
             land_results = land_files(storage=storage)
             print(json.dumps({"land": land_results}, indent=2, default=str))
+        if args.command == "load":
+            load_results = load_warehouse(storage=storage)
+            print(json.dumps({"load": load_results}, indent=2, default=str))
     except Exception as exc:
         print(redact_exception(exc), file=sys.stderr)
         raise SystemExit(1) from None
