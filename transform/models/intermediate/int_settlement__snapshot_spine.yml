@@ -1,0 +1,30 @@
+version: 2
+
+models:
+  - name: int_settlement__snapshot_spine
+    description: >
+      One row = one employer × pay period × snapshot version. The spine keeps
+      a period after a correction empties that period's settlement lines.
+    columns:
+      - name: employer_id
+        tests:
+          - not_null
+      - name: pay_period_id
+        tests:
+          - not_null
+      - name: snapshot_file_version
+        tests:
+          - not_null
+      - name: snapshot_version_num
+        tests:
+          - not_null
+      - name: is_latest_snapshot
+        tests:
+          - not_null
+    tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns:
+              - employer_id
+              - pay_period_id
+              - snapshot_file_version

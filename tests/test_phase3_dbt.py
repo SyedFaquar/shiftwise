@@ -21,6 +21,8 @@ TRANSFER_A = "xfr_0123456789abcdef01234567"
 
 def _run_dbt(args: list[str], duckdb_path: Path) -> subprocess.CompletedProcess[str]:
     env = os.environ.copy()
+    local_bin = str(Path.home() / ".local" / "bin")
+    env["PATH"] = local_bin + os.pathsep + env.get("PATH", "")
     env["SHIFTWISE_DUCKDB_PATH"] = str(duckdb_path)
     env["DBT_TARGET"] = "dev"
     return subprocess.run(

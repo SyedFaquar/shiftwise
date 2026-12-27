@@ -1,0 +1,29 @@
+version: 2
+
+models:
+  - name: dim_employer
+    description: "One row = one employer"
+    columns:
+      - name: employer_id
+        tests:
+          - not_null
+          - unique
+      - name: employer_name
+        tests:
+          - not_null
+      - name: industry
+        tests:
+          - not_null
+      - name: state
+        tests:
+          - not_null
+      - name: pay_frequency
+        tests:
+          - accepted_values:
+              arguments:
+                values: ["weekly", "biweekly"]
+    tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns:
+              - employer_id

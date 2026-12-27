@@ -1,0 +1,33 @@
+version: 2
+
+models:
+  - name: rpt_md_tieout
+    description: >
+      One row = one tie-out check. Report metrics are recomputed independently
+      from facts. Reversed settlement lines are excluded from settlement totals
+      and must appear as reversed_still_settled breaks.
+    columns:
+      - name: check_name
+        tests:
+          - not_null
+          - unique
+      - name: left_value
+        tests:
+          - not_null
+      - name: right_value
+        tests:
+          - not_null
+      - name: passed
+        tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [true]
+    tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns:
+              - check_name
+      - dbt_utils.expression_is_true:
+          arguments:
+            expression: "passed"

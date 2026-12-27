@@ -1,4 +1,4 @@
-.PHONY: setup lint test simulate extract land load build export app
+.PHONY: setup lint test simulate extract publish-landing land load build export app
 
 UV ?= uv
 SQL_FILES := $(shell find . \( -path './.venv' -o -path './.git' -o -path './transform' -o -path './transform/target' -o -path './transform/dbt_packages' \) -prune -o -name '*.sql' -print)
@@ -33,6 +33,9 @@ simulate:
 extract:
 	PYTHONPATH=$(PYTHONPATH_VALUE) $(UV) run python -m shiftwise_pipeline extract
 
+publish-landing:
+	PYTHONPATH=$(PYTHONPATH_VALUE) $(UV) run python -m shiftwise_pipeline publish-landing
+
 land:
 	PYTHONPATH=$(PYTHONPATH_VALUE) $(UV) run python -m shiftwise_pipeline land
 
@@ -41,7 +44,7 @@ load:
 
 build:
 	cd transform && DBT_PROFILES_DIR=. $(UV) run dbt deps --project-dir . --profiles-dir .
-	cd transform && DBT_PROFILES_DIR=. $(UV) run dbt build --select staging --project-dir . --profiles-dir . --target $${DBT_TARGET:-dev}
+	cd transform && DBT_PROFILES_DIR=. $(UV) run dbt build --project-dir . --profiles-dir . --target $${DBT_TARGET:-dev}
 	cd transform && DBT_PROFILES_DIR=. $(UV) run dbt source freshness --project-dir . --profiles-dir . --target $${DBT_TARGET:-dev}
 
 export:

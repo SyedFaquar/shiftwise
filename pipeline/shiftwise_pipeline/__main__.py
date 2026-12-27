@@ -11,6 +11,7 @@ from shiftwise_pipeline.extract_supabase import extract_supabase
 from shiftwise_pipeline.heartbeat import record_extract_heartbeat
 from shiftwise_pipeline.land_files import land_files
 from shiftwise_pipeline.load_warehouse import load_warehouse
+from shiftwise_pipeline.publish_landing import publish_simulated_landing
 from shiftwise_pipeline.redact import redact_exception
 from shiftwise_pipeline.storage import get_storage
 
@@ -19,7 +20,14 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Shiftwise extract, landing, and warehouse jobs.")
     parser.add_argument(
         "command",
-        choices=("extract", "land", "load", "extract-supabase", "extract-bls"),
+        choices=(
+            "extract",
+            "land",
+            "load",
+            "extract-supabase",
+            "extract-bls",
+            "publish-landing",
+        ),
     )
     args = parser.parse_args()
     try:
@@ -33,6 +41,9 @@ def main() -> None:
             bls_result = extract_bls(storage=storage)
             print(json.dumps({"bls": bls_result}, indent=2, default=str))
             record_extract_heartbeat(storage, "bls")
+        if args.command == "publish-landing":
+            published = publish_simulated_landing(storage=storage)
+            print(json.dumps({"publish_landing": published}, indent=2, default=str))
         if args.command == "land":
             land_results = land_files(storage=storage)
             print(json.dumps({"land": land_results}, indent=2, default=str))

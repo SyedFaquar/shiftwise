@@ -29,7 +29,7 @@ models:
         tests:
           - accepted_values:
               arguments:
-                values: ["settled"]
+                values: ["settled", "reversed"]
       - name: loaded_at
         tests:
           - not_null

@@ -1,0 +1,21 @@
+version: 2
+
+seeds:
+  - name: report_fields_md
+    description: >
+      One row = one Maryland annual EWA report field, with a plain-English
+      definition and the May 5, 2026 OFR advisory reference.
+    columns:
+      - name: report_field
+        tests:
+          - not_null
+          - unique
+      - name: definition
+        tests:
+          - not_null
+      - name: maryland_reference
+        tests:
+          - not_null
+      - name: advisory_url
+        tests:
+          - not_null

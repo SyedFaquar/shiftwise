@@ -1,0 +1,36 @@
+version: 2
+
+models:
+  - name: dim_pay_period
+    description: "One row = one employer pay date / pay period"
+    columns:
+      - name: pay_period_id
+        tests:
+          - not_null
+          - unique
+      - name: employer_id
+        tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_employer')
+                field: employer_id
+      - name: period_start
+        tests:
+          - not_null
+      - name: period_end
+        tests:
+          - not_null
+      - name: pay_date
+        tests:
+          - not_null
+    tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns:
+              - pay_period_id
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns:
+              - employer_id
+              - pay_date
