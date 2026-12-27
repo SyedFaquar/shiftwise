@@ -140,6 +140,121 @@ def test_settled_transfer_without_payroll_run_is_not_outside_period(
     assert statuses <= {"balanced", "pending"}
 
 
+def test_settled_unassigned_transfer_waits_unassigned_grace(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    config = _config(tmp_path, monkeypatch)
+    storage = LocalStorage(config.storage_root)
+    load_warehouse(storage=storage, config=config)
+    connection = duckdb.connect(str(config.duckdb_path))
+    _insert_base_raw(connection)
+    connection.execute("delete from raw.payroll_runs")
+    connection.execute("delete from raw.payroll_lines")
+    _insert_transfer(
+        connection,
+        TRANSFER_A,
+        WORKER_MD,
+        "50.00",
+        "2.99",
+        "settled",
+        "2026-01-01T18:00:00+00:00",
+        transfer_ts="2026-01-01T18:00:00+00:00",
+    )
+    _insert_settlement(connection, TRANSFER_A, WORKER_MD, "50.00", "v1")
+    connection.close()
+
+    for as_of, expect_break in (
+        ("2026-01-02", False),
+        ("2026-01-06", False),
+        ("2026-02-10", True),
+    ):
+        extra = ["--vars", f"{{as_of: {as_of}, reconciliation_as_of: {as_of}}}"]
+        if expect_break:
+            _ensure_path()
+            deps = _run_dbt(["deps"], config.duckdb_path)
+            assert deps.returncode == 0, deps.stdout + deps.stderr
+            build = _run_dbt(["build", *extra], config.duckdb_path)
+            combined = build.stdout + build.stderr
+            assert build.returncode != 0, combined
+            assert "assert_latest_reconciliation_difference_is_zero" in combined
+        else:
+            _build(config.duckdb_path, extra_args=extra)
+        connection = duckdb.connect(str(config.duckdb_path), read_only=True)
+        status = connection.execute(
+            """
+            select reconciliation_status
+            from marts.mart_reconciliation
+            where pay_period_id = 'unassigned' and is_latest_file_version
+            """
+        ).fetchone()
+        breaks = connection.execute(
+            """
+            select break_reason
+            from marts.mart_reconciliation_breaks
+            where pay_period_id = 'unassigned'
+            """
+        ).fetchall()
+        connection.close()
+        if expect_break:
+            assert status[0] == "break"
+            assert breaks == [("missing_pay_period",)]
+        else:
+            assert status[0] == "balanced"
+            assert breaks == []
+
+
+def test_old_reversed_unassigned_transfer_does_not_age_new_transfer(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    config = _config(tmp_path, monkeypatch)
+    storage = LocalStorage(config.storage_root)
+    load_warehouse(storage=storage, config=config)
+    connection = duckdb.connect(str(config.duckdb_path))
+    _insert_base_raw(connection)
+    connection.execute("delete from raw.payroll_runs")
+    connection.execute("delete from raw.payroll_lines")
+    _insert_transfer(
+        connection,
+        TRANSFER_C,
+        WORKER_MD_B,
+        "80.00",
+        "2.99",
+        "reversed",
+        "2025-10-11T18:00:00+00:00",
+        transfer_ts="2025-10-11T18:00:00+00:00",
+    )
+    _insert_transfer(
+        connection,
+        TRANSFER_A,
+        WORKER_MD,
+        "50.00",
+        "2.99",
+        "settled",
+        "2026-01-01T18:00:00+00:00",
+        transfer_ts="2026-01-01T18:00:00+00:00",
+    )
+    _insert_settlement(connection, TRANSFER_A, WORKER_MD, "50.00", "v1")
+    connection.close()
+    _build(
+        config.duckdb_path,
+        extra_args=["--vars", "{as_of: 2026-01-02, reconciliation_as_of: 2026-01-02}"],
+    )
+    connection = duckdb.connect(str(config.duckdb_path), read_only=True)
+    status = connection.execute(
+        """
+        select reconciliation_status
+        from marts.mart_reconciliation
+        where pay_period_id = 'unassigned' and is_latest_file_version
+        """
+    ).fetchone()
+    break_count = connection.execute(
+        "select count(*) from marts.mart_reconciliation_breaks"
+    ).fetchone()[0]
+    connection.close()
+    assert status[0] == "balanced"
+    assert break_count == 0
+
+
 def test_unassigned_transfer_breaks_after_grace(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

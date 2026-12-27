@@ -52,7 +52,12 @@ period_due as (
     select
         period_transfers.employer_id,
         period_transfers.pay_period_id,
-        min(period_transfers.transfer_date) as earliest_transfer_date,
+        min(
+            case
+                when period_transfers.transfer_status <> 'reversed'
+                    then period_transfers.transfer_date
+            end
+        ) as earliest_transfer_date,
         max(pay_periods.pay_date) as pay_date
     from period_transfers
     left join {{ ref("dim_pay_period") }} as pay_periods
@@ -206,7 +211,7 @@ outside_period_breaks as (
         on version_lines.employer_id = snapshot_versions.employer_id
             and version_lines.pay_period_id = snapshot_versions.pay_period_id
             and version_lines.file_version = snapshot_versions.file_version
-    where version_lines.settlement_pay_period_id is null
+    where version_lines.pay_period_id = 'unmapped'
 ),
 
 missing_file_breaks as (

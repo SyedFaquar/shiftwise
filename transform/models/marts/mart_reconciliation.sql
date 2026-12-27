@@ -28,7 +28,11 @@ period_transfers as (
     select
         transfers.employer_id,
         coalesce(transfers.pay_period_id, 'unassigned') as pay_period_id,
-        min(transfers.transfer_date) as earliest_transfer_date,
+        min(
+            case
+                when transfers.status <> 'reversed' then transfers.transfer_date
+            end
+        ) as earliest_transfer_date,
         sum(
             case
                 when transfers.status = 'reversed' then 0

@@ -137,3 +137,6 @@ belong in `docs/adr/`.
 - Fourth review pass: reversed transfers owe zero, open periods stay pending
   until pay date plus grace, unassigned transfers break after grace, and
   incremental merges pick up corrected payroll-run dates.
+- Fifth review pass: transfers with no payroll run wait `unassigned_grace_days`
+  (35) before a `missing_pay_period` break, and reversed transfers no longer
+  pull that grace window earlier.
