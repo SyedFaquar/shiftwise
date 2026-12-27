@@ -6,7 +6,9 @@ with params as (
     select
         cast('{{ var("md_report_period_start", "2025-10-01") }}' as date) as period_start,
         cast('{{ var("md_report_period_end", "2026-04-30") }}' as date) as period_end,
-        {{ as_of_date() }} as as_of_date
+        {{ as_of_date() }} as as_of_date,
+        {{ reconciliation_as_of_date() }} as reconciliation_as_of,
+        cast({{ var("settlement_grace_days", 3) }} as integer) as settlement_grace_days
 ),
 
 maryland_workers as (
@@ -30,7 +32,8 @@ fact_activity as (
         transfers.amount_usd as transfer_amount_usd,
         transfers.fee_usd,
         transfers.status,
-        transfers.updated_at
+        transfers.updated_at,
+        transfers.transfer_date
     from {{ ref("fct_ewa_transfers") }} as transfers
     inner join maryland_workers
         on transfers.worker_id = maryland_workers.worker_id
@@ -85,6 +88,20 @@ latest_settlements as (
         and snapshot_lines.transfer_date <= params.as_of_date
 ),
 
+due_activity as (
+    select fact_activity.*
+    from fact_activity
+    left join {{ ref("dim_pay_period") }} as pay_periods
+        on fact_activity.pay_period_id = pay_periods.pay_period_id
+    cross join params
+    where {{ settlement_is_past_due(
+        "pay_periods.pay_date",
+        "fact_activity.transfer_date",
+        "params.settlement_grace_days",
+        "params.reconciliation_as_of"
+    ) }}
+),
+
 completed_settlements as (
     select
         latest_settlements.transfer_id,
@@ -92,9 +109,17 @@ completed_settlements as (
         latest_settlements.fee_usd
     from latest_settlements
     cross join params
-    where latest_settlements.transfer_status is null
+    left join due_activity
+        on latest_settlements.transfer_id = due_activity.transfer_id
+    where (
+        latest_settlements.transfer_status is null
+        or due_activity.transfer_id is not null
+    )
+    and (
+        latest_settlements.transfer_status is null
         or latest_settlements.transfer_status <> 'reversed'
         or cast(latest_settlements.transfer_updated_at as date) > params.as_of_date
+    )
 ),
 
 reversed_settlement_lines as (
@@ -301,16 +326,13 @@ checks as (
     union all
     select
         'facts_transactions_vs_settlements' as check_name,
-        cast(
-            (select independent_metrics.transaction_count from independent_metrics)
-            as {{ dbt.type_numeric() }}
-        ) as left_value,
+        cast((select count(*) from due_activity) as {{ dbt.type_numeric() }}) as left_value,
         cast((select count(*) from completed_settlements) as {{ dbt.type_numeric() }}) as right_value
     union all
     select
         'facts_amount_vs_settlements' as check_name,
         cast(
-            (select independent_metrics.principal_amount from independent_metrics)
+            (select coalesce(sum(due_activity.transfer_amount_usd), 0) from due_activity)
             as {{ dbt.type_numeric() }}
         ) as left_value,
         cast(
@@ -321,7 +343,7 @@ checks as (
     select
         'facts_fees_vs_settlements' as check_name,
         cast(
-            (select independent_metrics.total_fees from independent_metrics)
+            (select coalesce(sum(due_activity.fee_usd), 0) from due_activity)
             as {{ dbt.type_numeric() }}
         ) as left_value,
         cast(

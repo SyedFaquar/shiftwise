@@ -72,8 +72,5 @@ from matched
     where existing.transfer_id is null
         or matched.updated_at is distinct from existing.updated_at
         or matched.status is distinct from existing.status
-        or (
-            existing.pay_period_id is null
-            and matched.pay_period_id is not null
-        )
+        or matched.pay_period_id is distinct from existing.pay_period_id
 {% endif %}

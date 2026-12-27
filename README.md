@@ -47,13 +47,17 @@ make setup
 make lint
 make test
 make simulate
+make publish-landing
+make land
 ```
 
 `make setup` runs `uv sync`. `make simulate` writes seeded operational JSONL to
-`simulator/output/`. `make extract` pulls operational tables and BLS JOLTS
-quits into local storage or Cloudflare R2. `make land` validates files in
-`landing/` against a strict column allowlist and writes accepted objects to
-`raw/`. Parseable contract failures can copy to `quarantine/`. PII,
+`simulator/output/` and clean settlement and payroll-deduction files under
+`simulator/output/landing_clean/`. `make publish-landing` copies those clean
+files into `landing/` so `make land` can contract-check them. `make extract`
+pulls operational tables and BLS JOLTS quits into local storage or Cloudflare
+R2. `make land` validates files in `landing/` against a strict column allowlist
+and writes accepted objects to `raw/`. Parseable contract failures can copy to `quarantine/`. PII,
 unparseable, unknown-folder, and extra-column rejections keep only metadata
 `reason.json`. `make load` copies new `raw/` objects into DuckDB by default,
 or into Snowflake when key-pair variables are set. `make build` runs

@@ -14,8 +14,14 @@ with settlement_lines as (
         settlements.file_name,
         settlements.file_version,
         settlements.file_version_num,
-        coalesce(settlements.pay_period_id, 'unmapped') as pay_period_id
+        {{ settlement_period_bucket(
+            "settlements.pay_period_id",
+            "transfers.transfer_id",
+            "transfers.pay_period_id"
+        ) }} as pay_period_id
     from {{ ref("fct_settlements") }} as settlements
+    left join {{ ref("fct_ewa_transfers") }} as transfers
+        on settlements.transfer_id = transfers.transfer_id
 ),
 
 file_employers as (

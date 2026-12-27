@@ -9,6 +9,7 @@ from pathlib import Path
 
 import duckdb
 import pytest
+from tests.balance_sum_guard import find_balance_sums
 from tests.test_phase3_dbt import TRANSFORM, _run_dbt
 from tests.test_phase3_load import _config
 from tests.test_phase4_money_models import _build, _ensure_path, _load_fixture
@@ -33,10 +34,6 @@ DUCKDB_ONLY_PATTERNS = (
     "datediff(",
     "date_diff(",
     "regexp_matches(",
-)
-BALANCE_SUM_RE = re.compile(
-    r"sum\s*\([^)]*(?:balance|still_owed|outstanding|running)[^)]*\)",
-    re.IGNORECASE,
 )
 
 
@@ -74,7 +71,7 @@ def test_mart_sql_does_not_sum_balance_columns() -> None:
     offenders: list[str] = []
     for folder in ("marts", "reports"):
         for path in sorted((TRANSFORM / "models" / folder).glob("*.sql")):
-            if BALANCE_SUM_RE.search(path.read_text(encoding="utf-8")):
+            if find_balance_sums(path.read_text(encoding="utf-8")):
                 offenders.append(path.name)
     readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
     assert "$50" in readme and "$80" in readme and "$60" in readme and "$190" in readme

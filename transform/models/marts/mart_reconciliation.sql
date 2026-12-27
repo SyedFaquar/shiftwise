@@ -8,9 +8,8 @@ with params as (
 transfer_periods as (
     select distinct
         transfers.employer_id,
-        transfers.pay_period_id
+        coalesce(transfers.pay_period_id, 'unassigned') as pay_period_id
     from {{ ref("fct_ewa_transfers") }} as transfers
-    where transfers.pay_period_id is not null
 ),
 
 snapshot_versions as (
@@ -28,7 +27,8 @@ snapshot_versions as (
 period_transfers as (
     select
         transfers.employer_id,
-        transfers.pay_period_id,
+        coalesce(transfers.pay_period_id, 'unassigned') as pay_period_id,
+        min(transfers.transfer_date) as earliest_transfer_date,
         sum(
             case
                 when transfers.status = 'reversed' then 0
@@ -39,7 +39,7 @@ period_transfers as (
     from {{ ref("fct_ewa_transfers") }} as transfers
     group by
         transfers.employer_id,
-        transfers.pay_period_id
+        coalesce(transfers.pay_period_id, 'unassigned')
 ),
 
 period_deductions as (
@@ -58,6 +58,7 @@ version_settlements as (
         snapshot_lines.employer_id,
         snapshot_lines.pay_period_id,
         snapshot_lines.snapshot_file_version as file_version,
+        min(snapshot_lines.transfer_date) as earliest_settlement_date,
         sum(snapshot_lines.amount_usd) as settled_usd,
         count(*) as settlement_line_count
     from {{ ref("int_settlement__snapshot_lines") }} as snapshot_lines
@@ -89,13 +90,31 @@ settled_rows as (
             when snapshot_versions.pay_period_id = 'unmapped'
                 and coalesce(version_settlements.settled_usd, 0) <> 0
                 then 'outside_pay_period'
+            when snapshot_versions.pay_period_id = 'unassigned'
+                and {{ settlement_is_past_due(
+                    "pay_periods.pay_date",
+                    "coalesce(period_transfers.earliest_transfer_date, version_settlements.earliest_settlement_date)",
+                    "params.settlement_grace_days",
+                    "params.reconciliation_as_of"
+                ) }}
+                then 'break'
             when coalesce(period_transfers.transfers_paid_usd, 0)
                 - coalesce(version_settlements.settled_usd, 0) = 0
                 then 'balanced'
+            when not (
+                {{ settlement_is_past_due(
+                    "pay_periods.pay_date",
+                    "coalesce(period_transfers.earliest_transfer_date, version_settlements.earliest_settlement_date)",
+                    "params.settlement_grace_days",
+                    "params.reconciliation_as_of"
+                ) }}
+                )
+                then 'pending'
             else 'break'
         end as reconciliation_status,
         snapshot_versions.is_latest_flag = 1 as is_latest_file_version
     from snapshot_versions
+    cross join params
     left join {{ ref("dim_pay_period") }} as pay_periods
         on snapshot_versions.pay_period_id = pay_periods.pay_period_id
     left join period_transfers
@@ -127,12 +146,15 @@ missing_file_rows as (
         coalesce(period_transfers.transfers_paid_usd, 0)
         - coalesce(period_deductions.deducted_usd, 0) as still_owed_usd,
         coalesce(period_transfers.transfers_paid_usd, 0) as difference_usd,
-        'missing_settlement_file' as reconciliation_status,
+        case
+            when transfer_periods.pay_period_id = 'unassigned' then 'break'
+            else 'missing_settlement_file'
+        end as reconciliation_status,
         true as is_latest_file_version
     from transfer_periods
-    inner join {{ ref("dim_pay_period") }} as pay_periods
-        on transfer_periods.pay_period_id = pay_periods.pay_period_id
     cross join params
+    left join {{ ref("dim_pay_period") }} as pay_periods
+        on transfer_periods.pay_period_id = pay_periods.pay_period_id
     left join period_transfers
         on transfer_periods.employer_id = period_transfers.employer_id
             and transfer_periods.pay_period_id = period_transfers.pay_period_id
@@ -144,12 +166,16 @@ missing_file_rows as (
             and transfer_periods.pay_period_id = snapshot_versions.pay_period_id
     where snapshot_versions.pay_period_id is null
         and coalesce(period_transfers.transfers_paid_usd, 0) <> 0
-        and pay_periods.pay_date is not null
-        and {{ dbt.dateadd(
-            "day",
+        and (
+            transfer_periods.pay_period_id = 'unassigned'
+            or pay_periods.pay_date is not null
+        )
+        and {{ settlement_is_past_due(
+            "pay_periods.pay_date",
+            "period_transfers.earliest_transfer_date",
             "params.settlement_grace_days",
-            "pay_periods.pay_date"
-        ) }} < params.reconciliation_as_of
+            "params.reconciliation_as_of"
+        ) }}
 )
 
 select

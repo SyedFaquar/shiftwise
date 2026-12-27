@@ -134,3 +134,6 @@ belong in `docs/adr/`.
   report `as_of`, and unmapped or wrong-period settlement lines emit breaks.
 - Third review pass: logical-file versions are global, so a `v2` correction
   that removes or moves a settlement line replaces the earlier period snapshot.
+- Fourth review pass: reversed transfers owe zero, open periods stay pending
+  until pay date plus grace, unassigned transfers break after grace, and
+  incremental merges pick up corrected payroll-run dates.

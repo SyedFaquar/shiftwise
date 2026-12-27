@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import re
 from pathlib import Path
 
 import duckdb
@@ -32,10 +31,6 @@ from shiftwise_pipeline.storage import LocalStorage
 
 TRANSFER_UNKNOWN = "xfr_dddddddddddddddddddddddd"
 RUN_OPEN = "pay_bbbbbbbbbbbbbbbbbbbbbbbb"
-BALANCE_SUM_RE = re.compile(
-    r"sum\s*\([^)]*(?:balance|still_owed|outstanding|running)[^)]*\)",
-    re.IGNORECASE,
-)
 
 
 def _rebuild_after_raw_change(duckdb_path: Path) -> None:
@@ -124,7 +119,16 @@ def test_late_payroll_run_populates_pay_period_id(
     assert deps.returncode == 0, deps.stdout + deps.stderr
     # No settlement file yet, so Maryland settlement tie-out is out of scope
     # for this incremental pay-period assignment check.
-    first = _run_dbt(["build", "--exclude", "rpt_md_tieout"], config.duckdb_path)
+    first = _run_dbt(
+        [
+            "build",
+            "--exclude",
+            "rpt_md_tieout",
+            "--vars",
+            "{as_of: 2025-10-12, reconciliation_as_of: 2025-10-12}",
+        ],
+        config.duckdb_path,
+    )
     assert first.returncode == 0, first.stdout + first.stderr
     connection = duckdb.connect(str(config.duckdb_path))
     before = connection.execute(
@@ -349,15 +353,19 @@ def test_as_of_keeps_transfer_reversed_after_as_of(
 
 
 def test_balance_sum_guard_catches_aliased_and_running_sums() -> None:
-    assert BALANCE_SUM_RE.search("select sum(recon.still_owed_usd) from marts.mart_reconciliation")
-    assert BALANCE_SUM_RE.search("select sum(running_balance) from somewhere")
-    assert BALANCE_SUM_RE.search("select sum(distinct outstanding_balance_usd) from t")
+    from tests.balance_sum_guard import find_balance_sums
+
+    assert find_balance_sums("select sum(recon.still_owed_usd) from marts.mart_reconciliation")
+    assert find_balance_sums("select sum(running_balance) from somewhere")
+    assert find_balance_sums("select sum(distinct outstanding_balance_usd) from t")
     wrapped = "select sum(coalesce(still_owed_usd, 0)) from marts.mart_reconciliation"
-    assert BALANCE_SUM_RE.search(wrapped)
+    assert find_balance_sums(wrapped)
+    nested = "select sum(round(still_owed_usd, 2) + still_owed_usd) from marts.mart_reconciliation"
+    assert find_balance_sums(nested)
     models = list((TRANSFORM / "models" / "marts").glob("*.sql"))
     models.extend((TRANSFORM / "models" / "reports").glob("*.sql"))
     offenders = [
-        path.name for path in models if BALANCE_SUM_RE.search(path.read_text(encoding="utf-8"))
+        path.name for path in models if find_balance_sums(path.read_text(encoding="utf-8"))
     ]
     assert offenders == []
 

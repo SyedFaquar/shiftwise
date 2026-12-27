@@ -49,6 +49,7 @@ make lint      # ruff check, ruff format --check, sqlfluff when .sql files exist
 make test      # pytest
 make simulate  # seeded product-data generation
 make extract   # incremental Supabase pull and thin BLS JOLTS extract
+make publish-landing # copy simulator landing_clean files into landing/
 make land      # contract-check landing files into raw or quarantine
 make load      # load raw objects into DuckDB or Snowflake
 make build     # dbt models, seeds, tests, and source freshness

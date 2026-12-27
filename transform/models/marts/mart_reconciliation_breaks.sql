@@ -40,10 +40,26 @@ period_transfers as (
         transfers.transfer_id,
         transfers.worker_id,
         transfers.employer_id,
-        transfers.pay_period_id,
+        transfers.pay_period_id as matched_pay_period_id,
+        transfers.transfer_date,
         transfers.amount_usd as transfer_amount_usd,
-        transfers.status as transfer_status
+        transfers.status as transfer_status,
+        coalesce(transfers.pay_period_id, 'unassigned') as pay_period_id
     from {{ ref("fct_ewa_transfers") }} as transfers
+),
+
+period_due as (
+    select
+        period_transfers.employer_id,
+        period_transfers.pay_period_id,
+        min(period_transfers.transfer_date) as earliest_transfer_date,
+        max(pay_periods.pay_date) as pay_date
+    from period_transfers
+    left join {{ ref("dim_pay_period") }} as pay_periods
+        on period_transfers.matched_pay_period_id = pay_periods.pay_period_id
+    group by
+        period_transfers.employer_id,
+        period_transfers.pay_period_id
 ),
 
 transfer_breaks as (
@@ -58,8 +74,12 @@ transfer_breaks as (
         snapshot_versions.file_version_num,
         period_transfers.transfer_amount_usd,
         version_lines.settled_amount_usd,
-        period_transfers.transfer_amount_usd
-        - coalesce(version_lines.settled_amount_usd, 0) as difference_usd,
+        case
+            when period_transfers.transfer_status = 'reversed'
+                then 0 - coalesce(version_lines.settled_amount_usd, 0)
+            else period_transfers.transfer_amount_usd
+                - coalesce(version_lines.settled_amount_usd, 0)
+        end as difference_usd,
         case
             when period_transfers.transfer_status = 'reversed'
                 and version_lines.settled_amount_usd is not null
@@ -69,6 +89,7 @@ transfer_breaks as (
                 < period_transfers.transfer_amount_usd then 'short_settlement'
             when version_lines.settled_amount_usd
                 > period_transfers.transfer_amount_usd then 'over_settlement'
+            when snapshot_versions.pay_period_id = 'unassigned' then 'missing_pay_period'
             else 'amount_mismatch'
         end as break_reason
     from snapshot_versions
@@ -79,6 +100,10 @@ transfer_breaks as (
         on period_transfers.transfer_id = version_lines.transfer_id
             and snapshot_versions.pay_period_id = version_lines.pay_period_id
             and snapshot_versions.file_version = version_lines.file_version
+    left join period_due
+        on snapshot_versions.employer_id = period_due.employer_id
+            and snapshot_versions.pay_period_id = period_due.pay_period_id
+    cross join params
     where snapshot_versions.pay_period_id <> 'unmapped'
         and (
             (
@@ -87,10 +112,26 @@ transfer_breaks as (
                     version_lines.settled_amount_usd is null
                     or version_lines.settled_amount_usd <> period_transfers.transfer_amount_usd
                 )
+                and {{ settlement_is_past_due(
+                    "period_due.pay_date",
+                    "period_due.earliest_transfer_date",
+                    "params.settlement_grace_days",
+                    "params.reconciliation_as_of"
+                ) }}
             )
             or (
                 period_transfers.transfer_status = 'reversed'
                 and version_lines.settled_amount_usd is not null
+            )
+            or (
+                snapshot_versions.pay_period_id = 'unassigned'
+                and period_transfers.transfer_status <> 'reversed'
+                and {{ settlement_is_past_due(
+                    "period_due.pay_date",
+                    "period_due.earliest_transfer_date",
+                    "params.settlement_grace_days",
+                    "params.reconciliation_as_of"
+                ) }}
             )
         )
 ),
@@ -142,8 +183,8 @@ wrong_period_breaks as (
     inner join period_transfers
         on version_lines.transfer_id = period_transfers.transfer_id
     where version_lines.pay_period_id <> 'unmapped'
-        and period_transfers.pay_period_id is not null
-        and period_transfers.pay_period_id <> version_lines.pay_period_id
+        and period_transfers.matched_pay_period_id is not null
+        and period_transfers.matched_pay_period_id <> version_lines.pay_period_id
 ),
 
 outside_period_breaks as (
@@ -181,23 +222,29 @@ missing_file_breaks as (
         period_transfers.transfer_amount_usd,
         cast(null as {{ dbt.type_numeric() }}) as settled_amount_usd,
         period_transfers.transfer_amount_usd as difference_usd,
-        'missing_settlement_file' as break_reason
+        case
+            when period_transfers.pay_period_id = 'unassigned' then 'missing_pay_period'
+            else 'missing_settlement_file'
+        end as break_reason
     from period_transfers
-    inner join {{ ref("dim_pay_period") }} as pay_periods
-        on period_transfers.pay_period_id = pay_periods.pay_period_id
+    left join {{ ref("dim_pay_period") }} as pay_periods
+        on period_transfers.matched_pay_period_id = pay_periods.pay_period_id
     cross join params
     left join snapshot_versions
         on period_transfers.employer_id = snapshot_versions.employer_id
             and period_transfers.pay_period_id = snapshot_versions.pay_period_id
     where period_transfers.transfer_status <> 'reversed'
-        and period_transfers.pay_period_id is not null
         and snapshot_versions.pay_period_id is null
-        and pay_periods.pay_date is not null
-        and {{ dbt.dateadd(
-            "day",
+        and (
+            period_transfers.pay_period_id = 'unassigned'
+            or pay_periods.pay_date is not null
+        )
+        and {{ settlement_is_past_due(
+            "pay_periods.pay_date",
+            "period_transfers.transfer_date",
             "params.settlement_grace_days",
-            "pay_periods.pay_date"
-        ) }} < params.reconciliation_as_of
+            "params.reconciliation_as_of"
+        ) }}
 )
 
 select

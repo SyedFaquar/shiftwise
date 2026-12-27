@@ -22,7 +22,7 @@ latest_settlements as (
         count(*) as settlement_line_count
     from {{ ref("int_settlement__snapshot_lines") }} as snapshot_lines
     where snapshot_lines.is_latest_snapshot
-        and snapshot_lines.pay_period_id <> 'unmapped'
+        and snapshot_lines.pay_period_id not in ('unmapped')
     group by snapshot_lines.transfer_id
 ),
 
@@ -125,8 +125,10 @@ select
     matched_transfers.deduction_line_count,
     matched_transfers.deducted_amount_usd,
     matched_transfers.updated_at,
-    matched_transfers.transfer_amount_usd
-    - matched_transfers.deducted_amount_usd as still_owed_usd,
+    case
+        when matched_transfers.transfer_status = 'reversed' then 0
+        else matched_transfers.transfer_amount_usd - matched_transfers.deducted_amount_usd
+    end as still_owed_usd,
     case
         when matched_transfers.transfer_status = 'reversed' then 'reversed'
         when matched_transfers.settlement_line_count = 0 then 'unmatched'
