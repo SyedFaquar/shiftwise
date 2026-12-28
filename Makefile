@@ -1,4 +1,4 @@
-.PHONY: setup lint test simulate extract publish-landing land load build export app
+.PHONY: setup lint test simulate extract publish-landing land load build export file-report app
 
 UV ?= uv
 SQL_FILES := $(shell find . \( -path './.venv' -o -path './.git' -o -path './transform' -o -path './transform/target' -o -path './transform/dbt_packages' \) -prune -o -name '*.sql' -print)
@@ -34,7 +34,7 @@ extract:
 	PYTHONPATH=$(PYTHONPATH_VALUE) $(UV) run python -m shiftwise_pipeline extract
 
 publish-landing:
-	PYTHONPATH=$(PYTHONPATH_VALUE) $(UV) run python -m shiftwise_pipeline publish-landing
+	PYTHONPATH=$(PYTHONPATH_VALUE) $(UV) run python -m shiftwise_pipeline publish-landing --source $${SOURCE:-landing_clean}
 
 land:
 	PYTHONPATH=$(PYTHONPATH_VALUE) $(UV) run python -m shiftwise_pipeline land
@@ -49,6 +49,9 @@ build:
 
 export:
 	PYTHONPATH=$(PYTHONPATH_VALUE) $(UV) run python -m shiftwise_pipeline export
+
+file-report:
+	PYTHONPATH=$(PYTHONPATH_VALUE) $(UV) run python -m shiftwise_pipeline file-report --run-id $${RUN_ID:?RUN_ID is required}
 
 app:
 	PYTHONPATH=$(PYTHONPATH_VALUE) $(UV) run streamlit run app/streamlit_app.py

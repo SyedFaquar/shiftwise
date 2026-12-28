@@ -17,8 +17,9 @@ Community Cloud searches the entrypoint directory first. `app/requirements.txt`
 keeps the public app on Streamlit, pandas, and PyArrow. The root `uv.lock`
 stays the local and CI lockfile.
 
-The app reads `exports/latest/*.parquet`. Those sample files are committed so
-the first deploy works without DuckDB, Snowflake, or R2.
+The app reads `exports/latest/*.parquet` when that folder has files, otherwise
+`exports/sample/*.parquet`. The sample files are committed so the first deploy
+works without DuckDB, Snowflake, or R2.
 
 ## Deploy steps
 
@@ -36,23 +37,26 @@ uv run python scripts/build_sample_exports.py
 ```
 
 That script rebuilds the Phase 4 money-model fixture, exports Parquet, and
-overwrites `exports/latest/`. Commit the new sample if Community Cloud should
+overwrites `exports/sample/`. Commit the new sample if Community Cloud should
 show the refreshed numbers.
 
 A full local rebuild is:
 
 ```bash
 make simulate
-make publish-landing
+make publish-landing SOURCE=landing_v1
+make land
+make publish-landing SOURCE=landing_clean
 make land
 make load
 make build
 make export
+make file-report RUN_ID=md-2026-annual
 make app
 ```
 
-`make export` writes `exports/latest/` and files the Maryland report under
-`exports/filed/`. Filed files are gitignored; they are local or R2 artifacts.
+`make export` writes `exports/latest/`. `make file-report` files the Maryland
+report under `exports/filed/`. Filed files and `exports/latest/` are gitignored.
 
 ## App pages
 

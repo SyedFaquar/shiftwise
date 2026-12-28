@@ -124,7 +124,7 @@ def health_snapshot(
     elif today is not None:
         stale = data_through < date.fromordinal(today.toordinal() - stale_after_days)
     status = str(row.get("status") or "unknown")
-    if stale and status == "healthy":
+    if stale and status in {"healthy", "unknown"}:
         status = "stale"
     detection_rate = row.get("detection_rate")
     if detection_rate is not None and pd.isna(detection_rate):
@@ -156,9 +156,28 @@ def breaks_by_pay_period(breaks: pd.DataFrame, employers: pd.DataFrame) -> pd.Da
                 "difference_usd",
             ]
         )
+    latest = breaks.copy()
+    if "file_version_num" in latest.columns:
+        latest["_version_num"] = pd.to_numeric(latest["file_version_num"], errors="coerce").fillna(
+            0
+        )
+    elif "file_version" in latest.columns:
+        latest["_version_num"] = (
+            latest["file_version"].astype(str).str.extract(r"(\d+)", expand=False).fillna(0)
+        )
+        latest["_version_num"] = pd.to_numeric(latest["_version_num"], errors="coerce").fillna(0)
+    else:
+        latest["_version_num"] = 0
+    latest = latest.sort_values("_version_num").drop_duplicates(
+        ["pay_period_id", "employer_id", "transfer_id"],
+        keep="last",
+    )
     grouped = (
-        breaks.groupby(["pay_period_id", "employer_id"], dropna=False)
-        .agg(break_rows=("transfer_id", "count"), difference_usd=("difference_usd", "sum"))
+        latest.groupby(["pay_period_id", "employer_id"], dropna=False)
+        .agg(
+            break_rows=("transfer_id", "nunique"),
+            difference_usd=("difference_usd", "sum"),
+        )
         .reset_index()
     )
     if not employers.empty and "employer_id" in employers.columns:

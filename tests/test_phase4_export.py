@@ -16,6 +16,7 @@ from shiftwise_pipeline.export_marts import (
     FiledReportExistsError,
     checksum_table,
     export_marts,
+    file_maryland_report,
     filed_report_exists,
     make_run_id,
     measure_detection,
@@ -221,70 +222,128 @@ def _manifest(path: Path) -> Path:
 STAMP = datetime(2025, 12, 31, 12, 0, tzinfo=UTC)
 
 
-def test_export_writes_latest_parquet_and_files_report(tmp_path: Path) -> None:
-    result = export_marts(
-        reader=_warehouse(),
-        exports_root=tmp_path / "exports",
-        run_id="run-001",
-        defects_manifest=_manifest(tmp_path / "defects.jsonl"),
-        exported_at=STAMP,
-        publish_remote=False,
-    )
-    latest = tmp_path / "exports" / "latest"
-    for _schema, name, _keys in EXPORT_TABLES:
-        assert (latest / f"{name}.parquet").is_file()
-    assert (latest / "app_health.parquet").is_file()
-    assert (latest / "defect_detection.parquet").is_file()
-    filed = tmp_path / "exports" / "filed" / "md" / "2025-10-01_2026-04-30" / "run-001.parquet"
-    checksums = filed.with_suffix(".checksums.json")
-    assert filed.is_file()
-    assert checksums.is_file()
-    payload = json.loads(checksums.read_text(encoding="utf-8"))
-    assert payload["run_id"] == "run-001"
-    assert payload["input_checksums"]["rpt_md_ewa_annual"]
-    assert payload["input_checksums"]["fct_ewa_transfers"]
-    assert result.detection["detection_rate"] == 1.0
-    assert result.health["tieout_passed"] is True
-    report = parquet_bytes_to_table(filed.read_bytes())
-    assert report.num_rows == 1
-
-
-def test_rerun_with_same_run_id_refuses_to_overwrite(tmp_path: Path) -> None:
-    kwargs = {
+def _export_latest(tmp_path: Path, **kwargs):
+    defaults = {
         "reader": _warehouse(),
         "exports_root": tmp_path / "exports",
         "run_id": "run-001",
         "defects_manifest": _manifest(tmp_path / "defects.jsonl"),
         "exported_at": STAMP,
         "publish_remote": False,
+        "file_report": False,
     }
-    export_marts(**kwargs)
-    filed = tmp_path / "exports" / "filed" / "md" / "2025-10-01_2026-04-30" / "run-001.parquet"
-    original = filed.read_bytes()
-    with pytest.raises(FiledReportExistsError, match="refusing to overwrite"):
-        export_marts(**kwargs)
-    assert filed.read_bytes() == original
+    defaults.update(kwargs)
+    return export_marts(**defaults)
 
 
-def test_rerun_without_run_id_creates_a_new_filed_file(tmp_path: Path) -> None:
-    first = export_marts(
+def test_export_writes_latest_parquet_without_filing(tmp_path: Path) -> None:
+    result = _export_latest(tmp_path)
+    latest = tmp_path / "exports" / "latest"
+    for _schema, name, _keys in EXPORT_TABLES:
+        assert (latest / f"{name}.parquet").is_file()
+    assert (latest / "app_health.parquet").is_file()
+    assert (latest / "defect_detection.parquet").is_file()
+    assert result.filed_report is None
+    assert not (tmp_path / "exports" / "filed").exists()
+    assert result.detection["detection_rate"] == 1.0
+    assert result.health["tieout_passed"] is True
+
+
+def test_file_report_writes_once_and_refuses_a_different_checksum(tmp_path: Path) -> None:
+    _export_latest(tmp_path)
+    filed = file_maryland_report(
+        run_id="run-001",
         reader=_warehouse(),
         exports_root=tmp_path / "exports",
-        defects_manifest=_manifest(tmp_path / "defects.jsonl"),
-        exported_at=STAMP,
+        filed_at=STAMP,
         publish_remote=False,
     )
-    second = export_marts(
-        reader=_warehouse(),
-        exports_root=tmp_path / "exports",
-        defects_manifest=_manifest(tmp_path / "defects.jsonl"),
+    checksums = filed.with_suffix(".checksums.json")
+    assert filed.is_file()
+    assert checksums.is_file()
+    payload = json.loads(checksums.read_text(encoding="utf-8"))
+    assert payload["run_id"] == "run-001"
+    assert payload["input_checksums"]["rpt_md_ewa_annual"]
+    original = filed.read_bytes()
+    filed.write_bytes(original + b"changed")
+    with pytest.raises(FiledReportExistsError, match="different checksum"):
+        file_maryland_report(
+            run_id="run-001",
+            reader=_warehouse(),
+            exports_root=tmp_path / "exports",
+            filed_at=STAMP,
+            publish_remote=False,
+        )
+
+
+def test_repeat_export_does_not_file_another_report(tmp_path: Path) -> None:
+    first = _export_latest(tmp_path, run_id="run-a")
+    second = _export_latest(
+        tmp_path,
+        run_id="run-b",
         exported_at=datetime(2025, 12, 31, 12, 0, 1, tzinfo=UTC),
-        publish_remote=False,
     )
     assert first.run_id != second.run_id
-    period_dir = tmp_path / "exports" / "filed" / "md" / "2025-10-01_2026-04-30"
-    assert (period_dir / f"{first.run_id}.parquet").is_file()
-    assert (period_dir / f"{second.run_id}.parquet").is_file()
+    assert not (tmp_path / "exports" / "filed").exists()
+
+
+def test_file_report_refuses_empty_or_failed_tieout(tmp_path: Path) -> None:
+    _export_latest(
+        tmp_path,
+        reader=_warehouse(empty=True),
+        defects_manifest=tmp_path / "missing.jsonl",
+    )
+    with pytest.raises(ExportError, match="empty or its tie-out did not pass"):
+        file_maryland_report(
+            run_id="empty-run",
+            reader=_warehouse(empty=True),
+            exports_root=tmp_path / "exports",
+            publish_remote=False,
+        )
+
+    failed = _warehouse()
+    failed.tables[("reports", "rpt_md_tieout")] = _table(
+        {
+            "check_name": ["report_transactions_vs_facts"],
+            "left_value": [3.0],
+            "right_value": [2.0],
+            "passed": [False],
+        }
+    )
+    _export_latest(tmp_path, reader=failed)
+    with pytest.raises(ExportError, match="empty or its tie-out did not pass"):
+        file_maryland_report(
+            run_id="failed-tieout",
+            reader=failed,
+            exports_root=tmp_path / "exports",
+            publish_remote=False,
+        )
+    assert not (tmp_path / "exports" / "filed").exists()
+
+
+def test_retry_uploads_missing_remote_copy_when_checksum_matches(tmp_path: Path) -> None:
+    _export_latest(tmp_path)
+    storage = LocalStorage(tmp_path / "r2")
+    filed = file_maryland_report(
+        run_id="run-001",
+        reader=_warehouse(),
+        exports_root=tmp_path / "exports",
+        filed_at=STAMP,
+        storage=storage,
+        publish_remote=True,
+    )
+    remote_key = "exports/filed/md/2025-10-01_2026-04-30/run-001.parquet"
+    storage.delete(remote_key)
+    retried = file_maryland_report(
+        run_id="run-001",
+        reader=_warehouse(),
+        exports_root=tmp_path / "exports",
+        filed_at=STAMP,
+        storage=storage,
+        publish_remote=True,
+    )
+    assert retried == filed
+    assert storage.read_bytes(remote_key) == filed.read_bytes()
 
 
 def test_checksums_are_stable_for_the_same_warehouse_tables(tmp_path: Path) -> None:
@@ -295,7 +354,6 @@ def test_checksums_are_stable_for_the_same_warehouse_tables(tmp_path: Path) -> N
         defects_manifest=_manifest(tmp_path / "defects.jsonl"),
         exported_at=STAMP,
         publish_remote=False,
-        file_report=False,
     )
     second = export_marts(
         reader=_warehouse(),
@@ -304,7 +362,6 @@ def test_checksums_are_stable_for_the_same_warehouse_tables(tmp_path: Path) -> N
         defects_manifest=_manifest(tmp_path / "defects.jsonl"),
         exported_at=STAMP,
         publish_remote=False,
-        file_report=False,
     )
     for name in (
         "mart_reconciliation",
@@ -395,17 +452,18 @@ def test_filed_report_detects_existing_checksum_sidecar(tmp_path: Path) -> None:
 
 
 def test_remote_filed_report_is_not_overwritten(tmp_path: Path) -> None:
+    _export_latest(tmp_path)
     storage = LocalStorage(tmp_path / "r2")
     storage.write_bytes(
         "exports/filed/md/2025-10-01_2026-04-30/run-001.parquet",
         b"existing",
     )
     with pytest.raises(FiledReportExistsError):
-        export_marts(
+        file_maryland_report(
+            run_id="run-001",
             reader=_warehouse(),
             exports_root=tmp_path / "exports",
-            run_id="run-001",
-            exported_at=STAMP,
+            filed_at=STAMP,
             storage=storage,
             publish_remote=True,
         )

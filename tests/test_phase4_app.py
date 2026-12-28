@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from datetime import date
 from pathlib import Path
 
@@ -22,7 +23,7 @@ from app.lib.data import (
     require_parquet,
     tieout_summary,
 )
-from app.lib.paths import REQUIRED_TABLES, repo_root
+from app.lib.paths import REQUIRED_TABLES, export_cache_token, repo_root
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 APP_ROOT = REPO_ROOT / "app"
@@ -86,6 +87,11 @@ def test_health_snapshot_marks_missing_and_stale_data() -> None:
     stale = health_snapshot(health, today=date(2025, 12, 20), stale_after_days=7)
     assert stale["stale"] is True
     assert stale["status"] == "stale"
+    attention = health.copy()
+    attention.loc[0, "status"] = "attention"
+    kept = health_snapshot(attention, today=date(2025, 12, 20), stale_after_days=7)
+    assert kept["stale"] is True
+    assert kept["status"] == "attention"
     unknown = health_snapshot(
         pd.DataFrame(
             [
@@ -147,6 +153,32 @@ def test_breaks_drilldown_and_empty_inputs() -> None:
     assert drilldown_breaks(pd.DataFrame(), "pp_1").empty
 
 
+def test_break_dollars_use_latest_version_and_distinct_transfers() -> None:
+    breaks = pd.DataFrame(
+        [
+            {
+                "transfer_id": "xfr_missing",
+                "pay_period_id": "pp_1",
+                "employer_id": "emp_1",
+                "difference_usd": 30.0,
+                "file_version": "v1",
+                "file_version_num": 1,
+            },
+            {
+                "transfer_id": "xfr_missing",
+                "pay_period_id": "pp_1",
+                "employer_id": "emp_1",
+                "difference_usd": 30.0,
+                "file_version": "v2",
+                "file_version_num": 2,
+            },
+        ]
+    )
+    summary = breaks_by_pay_period(breaks, pd.DataFrame())
+    assert int(summary.loc[0, "break_rows"]) == 1
+    assert float(summary.loc[0, "difference_usd"]) == 30.0
+
+
 def test_tieout_and_detection_summaries_handle_empty_frames() -> None:
     assert tieout_summary(pd.DataFrame())["all_passed"] is False
     tieout = pd.DataFrame(
@@ -200,8 +232,18 @@ def test_app_pages_use_cache_and_never_query_the_warehouse() -> None:
         assert banned not in combined.lower()
 
 
+def test_export_cache_token_changes_when_manifest_mtime_changes(tmp_path: Path) -> None:
+    manifest = tmp_path / "export_manifest.json"
+    manifest.write_text("{}", encoding="utf-8")
+    first = export_cache_token(tmp_path)
+    manifest.write_text('{"run_id": "next"}', encoding="utf-8")
+    os.utime(manifest, ns=(manifest.stat().st_atime_ns, manifest.stat().st_mtime_ns + 1_000_000))
+    second = export_cache_token(tmp_path)
+    assert first != second
+
+
 def test_committed_sample_exports_load_when_present() -> None:
-    sample_dir = repo_root() / "exports" / "latest"
+    sample_dir = repo_root() / "exports" / "sample"
     parquet_files = list(sample_dir.glob("*.parquet"))
     if not parquet_files:
         pytest.skip("sample Parquet has not been generated yet")

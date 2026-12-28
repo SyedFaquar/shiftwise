@@ -20,11 +20,37 @@ def repo_root() -> Path:
     return Path(__file__).resolve().parents[2]
 
 
+def sample_exports_dir() -> Path:
+    return repo_root() / "exports" / "sample"
+
+
+def latest_exports_dir() -> Path:
+    return repo_root() / "exports" / "latest"
+
+
 def exports_dir() -> Path:
     override = os.environ.get("SHIFTWISE_EXPORTS_DIR", "").strip()
     if override:
         return Path(override)
-    return repo_root() / "exports" / "latest"
+    latest = latest_exports_dir()
+    if any(latest.glob("*.parquet")):
+        return latest
+    return sample_exports_dir()
+
+
+def is_sample_exports(directory: Path | None = None) -> bool:
+    root = directory or exports_dir()
+    try:
+        return root.resolve() == sample_exports_dir().resolve()
+    except OSError:
+        return False
+
+
+def export_cache_token(directory: Path | None = None) -> str:
+    root = directory or exports_dir()
+    manifest = root / "export_manifest.json"
+    mtime = manifest.stat().st_mtime_ns if manifest.is_file() else 0
+    return f"{root}:{mtime}"
 
 
 def table_path(name: str, directory: Path | None = None) -> Path:

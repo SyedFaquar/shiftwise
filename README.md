@@ -52,18 +52,23 @@ make setup
 make lint
 make test
 make simulate
-make publish-landing
+make publish-landing SOURCE=landing_v1
+make land
+make publish-landing SOURCE=landing_clean
 make land
 make load
 make build
 make export
+make file-report RUN_ID=md-2026-annual
 make app
 ```
 
 `make setup` runs `uv sync`. `make simulate` writes seeded operational JSONL to
-`simulator/output/` and clean settlement and payroll-deduction files under
-`simulator/output/landing_clean/`. `make publish-landing` copies those clean
-files into `landing/` so `make land` can contract-check them. `make extract`
+`simulator/output/`, defective settlement v1 files under
+`simulator/output/landing_v1/`, and clean settlement and payroll-deduction
+files under `simulator/output/landing_clean/`. Land the v1 files first, then
+the clean files: both sets use the same file names, so each publish needs its
+own `make land`. `make extract`
 pulls operational tables and BLS JOLTS quits into local storage or Cloudflare
 R2. `make land` validates files in `landing/` against a strict column allowlist
 and writes accepted objects to `raw/`. Parseable contract failures can copy to `quarantine/`. PII,
@@ -72,9 +77,11 @@ unparseable, unknown-folder, and extra-column rejections keep only metadata
 or into Snowflake when key-pair variables are set. `make build` runs
 `dbt build` for staging, money models, reconciliation marts, and the
 Maryland annual report, then source freshness. `make export` writes marts and
-reports to `exports/latest/` and files the Maryland report once under
-`exports/filed/md/<period>/<run_id>.parquet`. `make app` starts Streamlit
-against those Parquet files. The app never queries DuckDB or Snowflake.
+reports to `exports/latest/`. `make file-report RUN_ID=...` files the Maryland
+report once under `exports/filed/md/<period>/<run_id>.parquet` and refuses an
+empty report or a failed tie-out. `make app` starts Streamlit against
+`exports/latest/` when present, otherwise the committed sample in
+`exports/sample/`. The app never queries DuckDB or Snowflake.
 Supabase loads use the
 `SUPABASE_DB_URL` GitHub secret through the **Simulate and load Supabase**
 workflow. R2 access uses `R2_BUCKET`, `R2_ACCESS_KEY_ID`,
@@ -92,7 +99,8 @@ simulator/            Product-data simulator and employer config
 pipeline/             Extract, land, and load jobs
 transform/            dbt project, DuckDB dev target, and staging models
 app/                  Streamlit v1: Overview, Reconciliation, and State report
-exports/latest/       Committed sample Parquet for local runs and Community Cloud
+exports/sample/       Committed sample Parquet for local runs and Community Cloud
+exports/latest/       Local `make export` output, gitignored
 supabase/migrations/  Operational schema
 infra/terraform/      Cloudflare R2, Snowflake warehouse, and HCP Terraform remote state
 tests/                Pytest suite
@@ -127,9 +135,10 @@ On the seeded small-employer fixture used by the settlement-defect test:
 | Detection rate | 100% |
 | Maryland tie-out checks | 13 / 13 passed |
 
-The committed `exports/latest/` sample is a frozen Phase 4 money-model fixture.
+The committed `exports/sample/` data is a frozen Phase 4 money-model fixture.
 It shows detection **2 / 2 (100%)** and a passing Maryland tie-out so the app
-can run on Streamlit Community Cloud without warehouse credentials.
+can run on Streamlit Community Cloud without warehouse credentials. The app
+labels that folder as sample data.
 
 ## Streamlit Community Cloud
 
@@ -140,7 +149,7 @@ This repository does not deploy the app anywhere else.
 2. Open [share.streamlit.io](https://share.streamlit.io) and create an app from
    `SyedFaquar/shiftwise`.
 3. Set the main file path to `app/streamlit_app.py`.
-4. Leave secrets empty. The app reads committed Parquet under `exports/latest/`.
+4. Leave secrets empty. The app reads committed Parquet under `exports/sample/`.
 5. Deploy, then paste the live URL into the placeholder at the top of this
    README.
 

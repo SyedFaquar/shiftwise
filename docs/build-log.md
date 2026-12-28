@@ -155,3 +155,18 @@ belong in `docs/adr/`.
   on Streamlit Community Cloud. The live URL stays a README placeholder until
   that manual deploy.
 - Accepted ADR 0006: the app reads exports, not the warehouse.
+
+## 2026-12-28 — Phase 4c review fixes
+
+- `make publish-landing SOURCE=landing_v1` then `make land`, followed by the
+  clean files, is now the documented path. The README flow detects 6 / 6
+  settlement defects.
+- `make export` only refreshes `exports/latest/`. Filing is
+  `make file-report RUN_ID=...`, and an empty report or failed tie-out is
+  refused.
+- A filing retry uploads a missing remote copy when the checksum matches.
+- The app counts distinct break transfers, uses the latest file version for
+  dollars, treats old data-through dates as stale, labels committed sample
+  data, and busts the Parquet cache when `export_manifest.json` changes.
+- Sample Parquet moved to `exports/sample/` so a local export cannot overwrite
+  the Community Cloud fixture.

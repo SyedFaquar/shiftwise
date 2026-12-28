@@ -98,11 +98,14 @@ pipeline/output/
 # Filed regulatory extracts are append-only local/R2 artifacts.
 exports/filed/
 
+# Local pipeline exports stay untracked so a full run cannot overwrite the sample.
+exports/latest/
+
 # Community Cloud sample exports are committed.
-!exports/latest/
-!exports/latest/*.parquet
-!exports/latest/*.json
-!exports/latest/.gitkeep
+!exports/sample/
+!exports/sample/*.parquet
+!exports/sample/*.json
+!exports/sample/.gitkeep
 
 # Notebooks
 .ipynb_checkpoints/

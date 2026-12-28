@@ -30,7 +30,7 @@ def render() -> None:
         summary = breaks_by_pay_period(breaks, employers)
         show_table(summary)
 
-        period_options = summary["pay_period_id"].astype(str).tolist()
+        period_options = summary["pay_period_id"].astype(str).unique().tolist()
         selected_period = st.selectbox("Pay period", period_options)
         employer_options = (
             summary.loc[summary["pay_period_id"].astype(str) == selected_period, "employer_id"]

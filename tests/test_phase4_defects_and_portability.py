@@ -16,6 +16,7 @@ from tests.test_phase4_money_models import _build, _ensure_path, _load_fixture
 
 from shiftwise_pipeline.land_files import land_files
 from shiftwise_pipeline.load_warehouse import load_warehouse
+from shiftwise_pipeline.publish_landing import publish_simulated_landing
 from shiftwise_pipeline.storage import LocalStorage
 from shiftwise_sim.config import load_simulation_config
 from shiftwise_sim.engine import run_simulation
@@ -85,14 +86,6 @@ def test_yaml_uses_dbt_112_config_nesting() -> None:
         assert "loaded_at_field:" not in text or "config:" in text
 
 
-def _copy_csv_dir(storage: LocalStorage, source: Path, prefix: str) -> None:
-    if not source.exists():
-        return
-    for path in source.rglob("*.csv"):
-        relative = path.relative_to(source).as_posix()
-        storage.write_bytes(f"{prefix}/{relative}", path.read_bytes())
-
-
 def test_simulator_settlement_defects_are_detected(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -121,17 +114,9 @@ def test_simulator_settlement_defects_are_detected(
     from shiftwise_pipeline.extract_supabase import extract_supabase
 
     extract_supabase(storage=storage)
-    _copy_csv_dir(storage, sim.output_dir / "landing_v1", "landing")
+    publish_simulated_landing(storage, sim.output_dir, source_folder="landing_v1")
     land_files(storage=storage)
-    _copy_csv_dir(storage, sim.output_dir / "landing_clean" / "settlement", "landing/settlement")
-    # landing_clean settlement files sit under employer folders; copy with prefix.
-    for path in (sim.output_dir / "landing_clean" / "settlement").rglob("*.csv"):
-        relative = path.relative_to(sim.output_dir / "landing_clean").as_posix()
-        storage.write_bytes(f"landing/{relative}", path.read_bytes())
-    land_files(storage=storage)
-    for path in (sim.output_dir / "landing_clean" / "payroll_deductions").rglob("*.csv"):
-        relative = path.relative_to(sim.output_dir / "landing_clean").as_posix()
-        storage.write_bytes(f"landing/{relative}", path.read_bytes())
+    publish_simulated_landing(storage, sim.output_dir, source_folder="landing_clean")
     land_files(storage=storage)
     load_warehouse(storage=storage, config=config)
 

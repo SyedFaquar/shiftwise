@@ -279,7 +279,7 @@ class SnowflakeReader:
             raise ExportError(f"Warehouse table is missing: {schema}.{table}")
         with self.connection.cursor() as cursor:
             cursor.execute(f"select * from {self._fqn(schema, table)}")
-            fetched = cursor.fetch_arrow_all()
+            fetched = cursor.fetch_arrow_all(force_return_table=True)
         if fetched is None:
             return pa.table({})
         return normalize_table(fetched)
@@ -494,6 +494,142 @@ class ExportResult:
     checksums: dict[str, str]
 
 
+def _local_checksum(path: Path) -> str | None:
+    if not path.is_file():
+        return None
+    return sha256_bytes(path.read_bytes())
+
+
+def _remote_checksum(storage: StorageBackend | None, key: str) -> str | None:
+    if storage is None or not storage.exists(key):
+        return None
+    return sha256_bytes(storage.read_bytes(key))
+
+
+def _sync_filed_bytes(
+    local_path: Path,
+    data: bytes,
+    storage: StorageBackend | None,
+    storage_key: str,
+) -> None:
+    expected = sha256_bytes(data)
+    local_sum = _local_checksum(local_path)
+    remote_sum = _remote_checksum(storage, storage_key)
+    if local_sum is not None and local_sum != expected:
+        raise FiledReportExistsError(
+            f"Filed report already exists at {local_path} with a different checksum"
+        )
+    if remote_sum is not None and remote_sum != expected:
+        raise FiledReportExistsError(
+            f"Filed report already exists at {storage_key} with a different checksum"
+        )
+    if local_sum is None:
+        _write_local(local_path, data)
+    if storage is not None and remote_sum is None:
+        storage.write_bytes(storage_key, data)
+
+
+def file_maryland_report(
+    *,
+    run_id: str,
+    config: PipelineConfig | None = None,
+    reader: WarehouseReader | None = None,
+    exports_root: Path | None = None,
+    storage: StorageBackend | None = None,
+    filed_at: datetime | None = None,
+    publish_remote: bool = True,
+) -> Path:
+    resolved = config or load_pipeline_config()
+    owns_reader = reader is None
+    warehouse = reader or open_warehouse_reader(resolved)
+    root = Path(exports_root) if exports_root is not None else default_exports_root()
+    stamp = (filed_at or datetime.now(UTC)).astimezone(UTC)
+    resolved_run_id = sanitize_run_id(run_id)
+    remote = storage
+    if remote is None and publish_remote and resolved.use_r2:
+        remote = get_storage(resolved)
+
+    try:
+        latest_dir = root / "latest"
+        report_path = latest_dir / "rpt_md_ewa_annual.parquet"
+        tieout_path = latest_dir / "rpt_md_tieout.parquet"
+        health_path = latest_dir / "app_health.parquet"
+        if not report_path.is_file() or not tieout_path.is_file() or not health_path.is_file():
+            raise ExportError("Refusing to file: latest report exports are missing")
+        report = parquet_bytes_to_table(report_path.read_bytes())
+        tieout = parquet_bytes_to_table(tieout_path.read_bytes())
+        health_table = parquet_bytes_to_table(health_path.read_bytes())
+        tieout_passed = _tieout_passed(tieout)
+        if health_table.num_rows:
+            health_flag = health_table.column("tieout_passed")[0].as_py()
+            if health_flag is not None:
+                tieout_passed = bool(health_flag)
+        if report.num_rows == 0 or tieout_passed is not True:
+            raise ExportError("Refusing to file: the report is empty or its tie-out did not pass")
+
+        state = sanitize_state("md")
+        period = period_from_report(report)
+        parquet_path, checksum_path = _filed_paths(root, state, period, resolved_run_id)
+        report_bytes = report_path.read_bytes()
+        report_sha = sha256_bytes(report_bytes)
+        local_report_sum = _local_checksum(parquet_path)
+        remote_report_sum = _remote_checksum(
+            remote, f"exports/filed/{state}/{period}/{resolved_run_id}.parquet"
+        )
+        if local_report_sum is not None and local_report_sum != report_sha:
+            raise FiledReportExistsError(
+                "Filed report already exists for "
+                f"{state}/{period}/{resolved_run_id} with a different checksum"
+            )
+        if remote_report_sum is not None and remote_report_sum != report_sha:
+            raise FiledReportExistsError(
+                "Filed report already exists for "
+                f"{state}/{period}/{resolved_run_id} with a different checksum"
+            )
+
+        input_checksums: dict[str, str] = {}
+        for schema, name, keys in FILED_INPUT_TABLES:
+            latest_table = latest_dir / f"{name}.parquet"
+            if latest_table.is_file():
+                input_checksums[name] = checksum_table(
+                    parquet_bytes_to_table(latest_table.read_bytes()), keys
+                )
+            else:
+                input_checksums[name] = checksum_table(warehouse.read_table(schema, name), keys)
+        if checksum_path.is_file():
+            checksum_bytes = checksum_path.read_bytes()
+        else:
+            checksum_payload = {
+                "run_id": resolved_run_id,
+                "state": state,
+                "period": period,
+                "filed_at": stamp.isoformat(),
+                "report_sha256": report_sha,
+                "input_checksums": input_checksums,
+                "tieout_passed": tieout_passed,
+            }
+            checksum_bytes = (
+                json.dumps(checksum_payload, indent=2, sort_keys=True, default=str).encode("utf-8")
+                + b"\n"
+            )
+        _sync_filed_bytes(
+            parquet_path,
+            report_bytes,
+            remote,
+            f"exports/filed/{state}/{period}/{resolved_run_id}.parquet",
+        )
+        _sync_filed_bytes(
+            checksum_path,
+            checksum_bytes,
+            remote,
+            f"exports/filed/{state}/{period}/{resolved_run_id}.checksums.json",
+        )
+        return parquet_path
+    finally:
+        if owns_reader:
+            warehouse.close()
+
+
 def export_marts(
     *,
     config: PipelineConfig | None = None,
@@ -501,7 +637,7 @@ def export_marts(
     exports_root: Path | None = None,
     run_id: str | None = None,
     defects_manifest: Path | None = None,
-    file_report: bool = True,
+    file_report: bool = False,
     storage: StorageBackend | None = None,
     exported_at: datetime | None = None,
     publish_remote: bool = True,
@@ -595,54 +731,15 @@ def export_marts(
 
         filed_path: Path | None = None
         if file_report:
-            report = tables["rpt_md_ewa_annual"]
-            state = sanitize_state("md")
-            period = period_from_report(report)
-            if filed_report_exists(root, state, period, resolved_run_id, remote):
-                raise FiledReportExistsError(
-                    "Filed report already exists for "
-                    f"{state}/{period}/{resolved_run_id}; refusing to overwrite"
-                )
-            input_checksums: dict[str, str] = {}
-            for schema, name, keys in FILED_INPUT_TABLES:
-                if name in tables:
-                    input_checksums[name] = checksum_table(tables[name], keys)
-                else:
-                    input_checksums[name] = checksum_table(warehouse.read_table(schema, name), keys)
-            report_bytes = table_to_parquet_bytes(report)
-            checksum_payload = {
-                "run_id": resolved_run_id,
-                "state": state,
-                "period": period,
-                "filed_at": stamp.isoformat(),
-                "report_sha256": sha256_bytes(report_bytes),
-                "input_checksums": input_checksums,
-                "tieout_passed": health["tieout_passed"],
-                "detection_rate": health["detection_rate"],
-            }
-            parquet_path, checksum_path = _filed_paths(root, state, period, resolved_run_id)
-            if parquet_path.exists() or checksum_path.exists():
-                raise FiledReportExistsError(
-                    "Filed report already exists for "
-                    f"{state}/{period}/{resolved_run_id}; refusing to overwrite"
-                )
-            _publish_bytes(
-                parquet_path,
-                report_bytes,
-                remote,
-                f"exports/filed/{state}/{period}/{resolved_run_id}.parquet",
+            filed_path = file_maryland_report(
+                run_id=resolved_run_id,
+                config=resolved,
+                reader=warehouse,
+                exports_root=root,
+                storage=remote,
+                filed_at=stamp,
+                publish_remote=publish_remote,
             )
-            checksum_bytes = (
-                json.dumps(checksum_payload, indent=2, sort_keys=True, default=str).encode("utf-8")
-                + b"\n"
-            )
-            _publish_bytes(
-                checksum_path,
-                checksum_bytes,
-                remote,
-                f"exports/filed/{state}/{period}/{resolved_run_id}.checksums.json",
-            )
-            filed_path = parquet_path
 
         return ExportResult(
             run_id=resolved_run_id,
@@ -665,13 +762,12 @@ def main(argv: list[str] | None = None) -> ExportResult:
     parser.add_argument("--run-id", default=os.environ.get("SHIFTWISE_EXPORT_RUN_ID") or None)
     parser.add_argument("--exports-root", type=Path, default=None)
     parser.add_argument("--defects-manifest", type=Path, default=None)
-    parser.add_argument("--no-file-report", action="store_true")
     args = parser.parse_args(argv)
     result = export_marts(
         run_id=args.run_id,
         exports_root=args.exports_root,
         defects_manifest=args.defects_manifest,
-        file_report=not args.no_file_report,
+        file_report=False,
     )
     print(
         json.dumps(

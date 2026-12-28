@@ -2,23 +2,26 @@
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pandas as pd
 import streamlit as st
 
 from app.lib.data import format_last_run, health_snapshot, load_app_tables
-from app.lib.paths import exports_dir
+from app.lib.paths import export_cache_token, exports_dir, is_sample_exports
 
 
 @st.cache_data(show_spinner=False)
-def cached_tables(directory: str) -> dict[str, pd.DataFrame]:
+def cached_tables(directory: str, cache_token: str) -> dict[str, pd.DataFrame]:
+    _ = cache_token
     loaded = load_app_tables(Path(directory))
     return {name: result.frame for name, result in loaded.items()}
 
 
 @st.cache_data(show_spinner=False)
-def cached_load_status(directory: str) -> dict[str, dict[str, object]]:
+def cached_load_status(directory: str, cache_token: str) -> dict[str, dict[str, object]]:
+    _ = cache_token
     loaded = load_app_tables(Path(directory))
     return {
         name: {"missing": result.missing, "empty": result.empty, "path": str(result.path)}
@@ -32,13 +35,13 @@ def current_exports_dir() -> Path:
 
 def render_missing_exports(directory: Path | None = None) -> bool:
     root = directory or current_exports_dir()
-    status = cached_load_status(str(root))
+    status = cached_load_status(str(root), export_cache_token(root))
     missing = [name for name, item in status.items() if item["missing"]]
     if not missing:
         return False
     st.error(
         "Required Parquet exports are missing. Run `make export` after `make build`, "
-        "or use the committed sample files in `exports/latest/`."
+        "or use the committed sample files in `exports/sample/`."
     )
     st.write("Missing tables:")
     for name in missing:
@@ -47,7 +50,15 @@ def render_missing_exports(directory: Path | None = None) -> bool:
 
 
 def render_health_strip(health_frame: pd.DataFrame) -> dict[str, object]:
-    snapshot = health_snapshot(health_frame)
+    sample = is_sample_exports()
+    snapshot = health_snapshot(
+        health_frame,
+        today=None if sample else datetime.now(UTC).date(),
+    )
+    if sample:
+        snapshot["status"] = "sample"
+        snapshot["stale"] = False
+        st.info("Sample data")
     columns = st.columns(4)
     columns[0].metric("Data through", snapshot["data_through_date"] or "unknown")
     columns[1].metric("Last run", format_last_run(snapshot["last_run"]))
@@ -77,7 +88,8 @@ def page_setup(title: str) -> dict[str, pd.DataFrame] | None:
     )
     if render_missing_exports():
         return None
-    return cached_tables(str(current_exports_dir()))
+    root = current_exports_dir()
+    return cached_tables(str(root), export_cache_token(root))
 
 
 def show_table(frame: pd.DataFrame) -> None:

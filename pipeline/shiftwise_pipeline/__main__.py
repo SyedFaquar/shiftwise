@@ -1,12 +1,13 @@
-"""CLI for extract, land, and warehouse load jobs."""
+"""CLI for extract, land, warehouse load, export, and filing jobs."""
 
 from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 
-from shiftwise_pipeline.export_marts import export_marts
+from shiftwise_pipeline.export_marts import export_marts, file_maryland_report
 from shiftwise_pipeline.extract_bls import extract_bls
 from shiftwise_pipeline.extract_supabase import extract_supabase
 from shiftwise_pipeline.heartbeat import record_extract_heartbeat
@@ -29,7 +30,18 @@ def main() -> None:
             "extract-bls",
             "publish-landing",
             "export",
+            "file-report",
         ),
+    )
+    parser.add_argument(
+        "--source",
+        default=os.environ.get("SHIFTWISE_LANDING_SOURCE", "landing_clean"),
+        help="Simulator landing folder for publish-landing: landing_clean or landing_v1.",
+    )
+    parser.add_argument(
+        "--run-id",
+        default=os.environ.get("SHIFTWISE_EXPORT_RUN_ID") or None,
+        help="Required run id for file-report.",
     )
     args = parser.parse_args()
     try:
@@ -42,6 +54,7 @@ def main() -> None:
             export_result = export_marts(
                 config=config,
                 storage=storage if config.use_r2 else None,
+                file_report=False,
             )
             print(
                 json.dumps(
@@ -49,17 +62,31 @@ def main() -> None:
                         "export": {
                             "run_id": export_result.run_id,
                             "latest_dir": str(export_result.latest_dir),
-                            "filed_report": (
-                                str(export_result.filed_report)
-                                if export_result.filed_report
-                                else None
-                            ),
                             "health": export_result.health,
                             "detection_rate": export_result.detection["detection_rate"],
                         }
                     },
                     indent=2,
                     default=str,
+                )
+            )
+            return
+
+        if args.command == "file-report":
+            from shiftwise_pipeline.config import load_pipeline_config
+
+            if not args.run_id:
+                raise RuntimeError("file-report requires --run-id or SHIFTWISE_EXPORT_RUN_ID")
+            config = load_pipeline_config()
+            filed = file_maryland_report(
+                run_id=args.run_id,
+                config=config,
+                storage=storage if config.use_r2 else None,
+            )
+            print(
+                json.dumps(
+                    {"file_report": {"path": str(filed), "run_id": args.run_id}},
+                    indent=2,
                 )
             )
             return
@@ -73,8 +100,14 @@ def main() -> None:
             print(json.dumps({"bls": bls_result}, indent=2, default=str))
             record_extract_heartbeat(storage, "bls")
         if args.command == "publish-landing":
-            published = publish_simulated_landing(storage=storage)
-            print(json.dumps({"publish_landing": published}, indent=2, default=str))
+            published = publish_simulated_landing(storage=storage, source_folder=args.source)
+            print(
+                json.dumps(
+                    {"publish_landing": published, "source": args.source},
+                    indent=2,
+                    default=str,
+                )
+            )
         if args.command == "land":
             land_results = land_files(storage=storage)
             print(json.dumps({"land": land_results}, indent=2, default=str))

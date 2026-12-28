@@ -10,7 +10,11 @@ import pytest
 from app.lib.data import health_snapshot, load_app_tables, missing_tables, tieout_summary
 from tests.test_phase4_money_models import TRANSFER_A, TRANSFER_B, _build, _load_fixture
 
-from shiftwise_pipeline.export_marts import FiledReportExistsError, export_marts
+from shiftwise_pipeline.export_marts import (
+    FiledReportExistsError,
+    export_marts,
+    file_maryland_report,
+)
 
 
 def test_export_from_built_warehouse_detects_v1_breaks_and_ties_out(
@@ -49,6 +53,7 @@ def test_export_from_built_warehouse_detects_v1_breaks_and_ties_out(
         run_id="fixture-run",
         defects_manifest=manifest,
         publish_remote=False,
+        file_report=False,
     )
     loaded = load_app_tables(tmp_path / "exports" / "latest")
     assert missing_tables(loaded) == []
@@ -63,11 +68,17 @@ def test_export_from_built_warehouse_detects_v1_breaks_and_ties_out(
     assert (TRANSFER_A, "v1") in detected
     assert (TRANSFER_B, "v1") in detected
 
+    file_maryland_report(
+        run_id="fixture-run",
+        exports_root=tmp_path / "exports",
+        publish_remote=False,
+    )
+    filed = tmp_path / "exports" / "filed" / "md" / "2025-10-01_2026-04-30" / "fixture-run.parquet"
+    filed.write_bytes(filed.read_bytes() + b"changed")
     with pytest.raises(FiledReportExistsError):
-        export_marts(
-            exports_root=tmp_path / "exports",
+        file_maryland_report(
             run_id="fixture-run",
-            defects_manifest=manifest,
+            exports_root=tmp_path / "exports",
             publish_remote=False,
         )
 

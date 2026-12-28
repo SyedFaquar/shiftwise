@@ -64,13 +64,18 @@ def main() -> None:
         encoding="utf-8",
     )
     result = export_marts(
-        exports_root=REPO_ROOT / "exports",
+        exports_root=work / "exports",
         run_id="sample-fixture-20251018",
         defects_manifest=manifest,
         exported_at=datetime(2025, 10, 18, 12, 0, tzinfo=UTC),
         publish_remote=False,
         file_report=False,
     )
+    sample_dir = REPO_ROOT / "exports" / "sample"
+    sample_dir.mkdir(parents=True, exist_ok=True)
+    for path in result.latest_dir.iterdir():
+        if path.is_file():
+            (sample_dir / path.name).write_bytes(path.read_bytes())
     print(json.dumps({"run_id": result.run_id, "health": result.health}, indent=2, default=str))
 
 

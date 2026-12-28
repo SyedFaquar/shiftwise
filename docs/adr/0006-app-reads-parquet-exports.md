@@ -19,11 +19,12 @@ that every displayed number traces to a mart.
 only those files with `st.cache_data`.
 
 - Current marts and reports land in `exports/latest/`.
-- Each filed Maryland report is written once to
-  `exports/filed/<state>/<period>/<run_id>.parquet` with input checksums.
-- A re-run with the same `run_id` refuses to overwrite a filed file. A re-run
-  without a `run_id` creates a new one.
-- Community Cloud uses committed sample Parquet in `exports/latest/` and
+- Filing is a separate `make file-report RUN_ID=...` step. Each filed Maryland
+  report is written to `exports/filed/<state>/<period>/<run_id>.parquet` with
+  input checksums. A retry may upload a missing remote copy when the checksum
+  matches; a different checksum is refused.
+- An empty report or a failed tie-out is not filed.
+- Community Cloud uses committed sample Parquet in `exports/sample/` and
   `app/requirements.txt`. The owner deploys the app from a personal account.
 
 ## Consequences
