@@ -492,16 +492,26 @@ def _exclusive_file_lock(lock_path: Path) -> Iterator[None]:
             fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
 
 
+def _export_dir_is_complete(directory: Path) -> bool:
+    manifest_path = directory / "export_manifest.json"
+    if not directory.is_dir() or not manifest_path.is_file():
+        return False
+    try:
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+        return False
+    tables = manifest.get("tables") if isinstance(manifest, dict) else None
+    if not isinstance(tables, dict) or not tables:
+        return False
+    return all((directory / f"{name}.parquet").is_file() for name in tables)
+
+
 def recover_latest_export(exports_root: Path) -> Path:
     latest_dir = exports_root / "latest"
     previous_dir = exports_root / ".latest-previous"
     if not latest_dir.exists() and previous_dir.is_dir():
         previous_dir.rename(latest_dir)
-    elif (
-        latest_dir.is_dir()
-        and previous_dir.exists()
-        and (latest_dir / "export_manifest.json").is_file()
-    ):
+    elif previous_dir.exists() and _export_dir_is_complete(latest_dir):
         shutil.rmtree(previous_dir)
     return latest_dir
 
@@ -692,14 +702,19 @@ def file_maryland_report(
         or not manifest_path.is_file()
     ):
         raise ExportError("Refusing to file: latest report exports are missing")
-    report_bytes = report_path.read_bytes()
-    report = parquet_file_to_table(report_path)
-    tieout = parquet_file_to_table(tieout_path)
-    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    try:
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise ExportError("Refusing to file: export manifest is not valid JSON") from exc
+    if not isinstance(manifest, dict):
+        raise ExportError("Refusing to file: export manifest is not a JSON object")
     input_checksums = manifest.get("input_checksums")
     if not isinstance(input_checksums, dict) or not input_checksums:
         raise ExportError("Refusing to file: export manifest is missing input checksums")
     _validate_latest_manifest(latest_dir, manifest)
+    report_bytes = report_path.read_bytes()
+    report = parquet_file_to_table(report_path)
+    tieout = parquet_file_to_table(tieout_path)
     report_sha = sha256_bytes(report_bytes)
     tieout_passed = _tieout_passed(tieout)
     if report.num_rows == 0 or tieout_passed is not True:

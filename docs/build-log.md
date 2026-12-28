@@ -205,3 +205,6 @@ belong in `docs/adr/`.
 - Filing checks every manifest-listed Parquet file and checksum. Corrupt
   checksums JSON and invalid report periods raise handled export errors.
 - `make extract` treats BLS `REQUEST_NOT_PROCESSED` as an API failure.
+- The README landing test stubs BLS with `SHIFTWISE_BLS_FIXTURE` so `make test`
+  does not depend on the live BLS API. Production extract still fail-closes on
+  `REQUEST_NOT_PROCESSED`.

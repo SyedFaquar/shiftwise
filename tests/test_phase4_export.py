@@ -808,6 +808,49 @@ def test_parallel_exports_publish_a_complete_latest(tmp_path: Path) -> None:
     assert filed.is_file()
 
 
+def test_recover_keeps_previous_when_latest_is_incomplete(tmp_path: Path) -> None:
+    _export_latest(tmp_path)
+    root = tmp_path / "exports"
+    latest = root / "latest"
+    previous = root / ".latest-previous"
+    latest.rename(previous)
+    latest.mkdir()
+    (latest / "export_manifest.json").write_text(
+        (previous / "export_manifest.json").read_text(encoding="utf-8"),
+        encoding="utf-8",
+    )
+    recover_latest_export(root)
+    assert previous.is_dir()
+    assert not (latest / "rpt_md_ewa_annual.parquet").is_file()
+
+
+def test_filing_refuses_truncated_report_before_parquet_parse(tmp_path: Path) -> None:
+    _export_latest(tmp_path)
+    report = tmp_path / "exports" / "latest" / "rpt_md_ewa_annual.parquet"
+    report.write_bytes(b"PAR1truncated")
+    with pytest.raises(ExportError, match="export is incomplete"):
+        file_maryland_report(
+            run_id="truncated-report",
+            exports_root=tmp_path / "exports",
+            filed_at=STAMP,
+            publish_remote=False,
+        )
+
+
+def test_filing_refuses_corrupt_export_manifest(tmp_path: Path) -> None:
+    _export_latest(tmp_path)
+    (tmp_path / "exports" / "latest" / "export_manifest.json").write_text(
+        "{not-json", encoding="utf-8"
+    )
+    with pytest.raises(ExportError, match="not valid JSON"):
+        file_maryland_report(
+            run_id="corrupt-manifest",
+            exports_root=tmp_path / "exports",
+            filed_at=STAMP,
+            publish_remote=False,
+        )
+
+
 def test_filing_refuses_when_a_manifest_table_is_missing(tmp_path: Path) -> None:
     _export_latest(tmp_path)
     (tmp_path / "exports" / "latest" / "dim_date.parquet").unlink()

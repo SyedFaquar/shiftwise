@@ -101,6 +101,7 @@ def test_readme_landing_commands_detect_all_settlement_defects(
     env["SHIFTWISE_SIMULATOR_OUTPUT"] = str(sim.output_dir)
     env["SHIFTWISE_EXPORTS_ROOT"] = str(tmp_path / "exports")
     env["SHIFTWISE_DEFECTS_MANIFEST"] = str(sim.output_dir / "extract" / "defects_manifest.jsonl")
+    env["SHIFTWISE_BLS_FIXTURE"] = str(REPO_ROOT / "tests" / "fixtures" / "bls_jolts_payload.json")
 
     documented = _readme_make_commands()
     assert "make extract" in documented
@@ -113,6 +114,9 @@ def test_readme_landing_commands_detect_all_settlement_defects(
         text=True,
     )
     assert extract.returncode == 0, extract.stdout + extract.stderr
+    assert (
+        config.storage_root / "raw" / "public" / "bls" / "jolts_quits_by_industry.json"
+    ).is_file()
     v1 = subprocess.run(
         ["make", "publish-landing", "SOURCE=landing_v1"],
         cwd=REPO_ROOT,
