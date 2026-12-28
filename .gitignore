@@ -95,6 +95,15 @@ pipeline/output/
 *.parquet
 *.jsonl.gz
 
+# Filed regulatory extracts are append-only local/R2 artifacts.
+exports/filed/
+
+# Community Cloud sample exports are committed.
+!exports/latest/
+!exports/latest/*.parquet
+!exports/latest/*.json
+!exports/latest/.gitkeep
+
 # Notebooks
 .ipynb_checkpoints/
 

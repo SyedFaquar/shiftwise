@@ -1,0 +1,73 @@
+{
+  "detection": {
+    "detected": 2,
+    "detection_rate": 1.0,
+    "missed": [],
+    "planted": 2
+  },
+  "exported_at": "2025-10-18T12:00:00+00:00",
+  "health": {
+    "as_of_date": "2026-07-01",
+    "break_rows": 2,
+    "data_through_date": "2025-10-12",
+    "defects_detected": 2,
+    "defects_planted": 2,
+    "detection_rate": 1.0,
+    "exported_at": "2025-10-18T12:00:00+00:00",
+    "latest_break_periods": 0,
+    "reconciliation_rows": 2,
+    "report_rows": 11,
+    "run_id": "sample-fixture-20251018",
+    "stale": false,
+    "status": "healthy",
+    "tieout_passed": true,
+    "tieout_rows": 13
+  },
+  "run_id": "sample-fixture-20251018",
+  "tables": {
+    "app_health": {
+      "rows": 1,
+      "sha256": "346fe1498fb83d9ca21bad27d792df7dfc7620db5263fcbbee4a3ed8b3960374"
+    },
+    "defect_detection": {
+      "rows": 2,
+      "sha256": "e7d662938accbd4f1c42f0efcd6c0b52f970c0f4abd4d47f0b46250b91a2b0e6"
+    },
+    "dim_date": {
+      "rows": 2557,
+      "sha256": "f09c52c975d4e438859fd13d2de1fece86b9f2e4a0e7aeeb4077b08c8f0272d2"
+    },
+    "dim_employer": {
+      "rows": 1,
+      "sha256": "eba47f5b425f7364e45a2be96eadc15e17fda0b60068d5bb30ecce28e38ed024"
+    },
+    "dim_pay_period": {
+      "rows": 1,
+      "sha256": "8f69b9390cd30ebd0122f8c54d1e8767c957bb5700d117a79ed238fc297a6931"
+    },
+    "fct_ewa_transfers": {
+      "rows": 3,
+      "sha256": "cb6e03be567edc8425d5f2876977f61d331ab077664726fcc71930f7972b12d2"
+    },
+    "mart_reconciliation": {
+      "rows": 2,
+      "sha256": "e8053ca501b69d57b7abc8afe17226481ad6ceaf6c2cd269ed3dd8c4bdb68735"
+    },
+    "mart_reconciliation_breaks": {
+      "rows": 2,
+      "sha256": "318738a3cd792791c605bd89c7ca23f48f115904eb7c3b4c713ad94edee37771"
+    },
+    "report_fields_md": {
+      "rows": 11,
+      "sha256": "101c376e6ab90d945d73ffc6a53685789c9d47508d697ac102dd1a970322a4da"
+    },
+    "rpt_md_ewa_annual": {
+      "rows": 11,
+      "sha256": "fab9bbcb6be2611b9c0f9ef66c43da6a602161e13f6928a269f67c1a905377d2"
+    },
+    "rpt_md_tieout": {
+      "rows": 13,
+      "sha256": "4f06ad783a41d5aa9c9b142e0514a597d9691c9bb5c4aa7b90a87773caa89340"
+    }
+  }
+}

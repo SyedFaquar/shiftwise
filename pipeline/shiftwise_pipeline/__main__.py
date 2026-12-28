@@ -6,6 +6,7 @@ import argparse
 import json
 import sys
 
+from shiftwise_pipeline.export_marts import export_marts
 from shiftwise_pipeline.extract_bls import extract_bls
 from shiftwise_pipeline.extract_supabase import extract_supabase
 from shiftwise_pipeline.heartbeat import record_extract_heartbeat
@@ -27,11 +28,41 @@ def main() -> None:
             "extract-supabase",
             "extract-bls",
             "publish-landing",
+            "export",
         ),
     )
     args = parser.parse_args()
     try:
         storage = get_storage()
+
+        if args.command == "export":
+            from shiftwise_pipeline.config import load_pipeline_config
+
+            config = load_pipeline_config()
+            export_result = export_marts(
+                config=config,
+                storage=storage if config.use_r2 else None,
+            )
+            print(
+                json.dumps(
+                    {
+                        "export": {
+                            "run_id": export_result.run_id,
+                            "latest_dir": str(export_result.latest_dir),
+                            "filed_report": (
+                                str(export_result.filed_report)
+                                if export_result.filed_report
+                                else None
+                            ),
+                            "health": export_result.health,
+                            "detection_rate": export_result.detection["detection_rate"],
+                        }
+                    },
+                    indent=2,
+                    default=str,
+                )
+            )
+            return
 
         if args.command in {"extract", "extract-supabase"}:
             supabase_results = extract_supabase(storage=storage)

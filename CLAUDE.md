@@ -53,10 +53,9 @@ make publish-landing # copy simulator landing_clean files into landing/
 make land      # contract-check landing files into raw or quarantine
 make load      # load raw objects into DuckDB or Snowflake
 make build     # dbt models, seeds, tests, and source freshness
+make export    # mart and report Parquet in exports/latest and filed reports
+make app       # Streamlit v1 reading Parquet exports
 ```
-
-Future-phase targets (`export`, `app`) print the phase that implements them
-until that work lands.
 
 ## AI commands
 

@@ -1,0 +1,53 @@
+# ADR 0006: The Streamlit app reads Parquet exports, not the warehouse
+
+- Status: Accepted
+- Date: 2026-12-28
+- Deciders: Shiftwise Analytics
+- Related: ADR 0004, Phase 4c exports and Streamlit v1
+
+## Context
+
+Phase 4 ends with a public Streamlit app. The warehouse is DuckDB locally and
+Snowflake in production, and later MotherDuck. A public app that queried the
+warehouse would need credentials, network access, and a live warehouse. That
+conflicts with Streamlit Community Cloud, least-privilege roles, and the rule
+that every displayed number traces to a mart.
+
+## Decision
+
+`export_marts.py` writes consumer tables to Parquet. The Streamlit app reads
+only those files with `st.cache_data`.
+
+- Current marts and reports land in `exports/latest/`.
+- Each filed Maryland report is written once to
+  `exports/filed/<state>/<period>/<run_id>.parquet` with input checksums.
+- A re-run with the same `run_id` refuses to overwrite a filed file. A re-run
+  without a `run_id` creates a new one.
+- Community Cloud uses committed sample Parquet in `exports/latest/` and
+  `app/requirements.txt`. The owner deploys the app from a personal account.
+
+## Consequences
+
+### Positive
+
+- The public app needs no warehouse credentials.
+- Filed reports stay immutable for a regulator follow-up.
+- Local, CI, and Community Cloud all read the same Parquet contract.
+
+### Negative
+
+- The live app is only as fresh as the last export.
+- Sample Parquet must be regenerated when the fixture contract changes.
+
+### Neutral
+
+- Nightly export automation stays in Phase 7.
+- `ops_pipeline_runs` is still a later-phase health source. Phase 4c writes
+  `app_health.parquet` from the export itself.
+
+## Alternatives considered
+
+- Query DuckDB or Snowflake from Streamlit: rejected because Community Cloud
+  should not hold warehouse credentials.
+- Have Community Cloud run dbt on boot: rejected because the full pipeline is
+  slower and needs more dependencies than the public app.

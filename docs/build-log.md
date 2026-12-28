@@ -140,3 +140,18 @@ belong in `docs/adr/`.
 - Fifth review pass: transfers with no payroll run wait `unassigned_grace_days`
   (35) before a `missing_pay_period` break, and reversed transfers no longer
   pull that grace window earlier.
+
+## 2026-12-28 — Phase 4c: Exports and Streamlit v1
+
+- Added `export_marts.py` to write marts and reports to `exports/latest/` and
+  to file the Maryland report once under
+  `exports/filed/<state>/<period>/<run_id>.parquet` with input checksums.
+- A re-run with the same `run_id` refuses to overwrite a filed report.
+- Streamlit v1 reads only Parquet: Overview health strip, Reconciliation
+  drill-down, and the Maryland report with tie-out.
+- Measured settlement-defect detection on the small seeded fixture: **6 / 6
+  (100%)**. Maryland tie-out: **13 / 13** checks passed.
+- Committed sample Parquet and `app/requirements.txt` so the owner can deploy
+  on Streamlit Community Cloud. The live URL stays a README placeholder until
+  that manual deploy.
+- Accepted ADR 0006: the app reads exports, not the warehouse.
