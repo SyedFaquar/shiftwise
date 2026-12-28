@@ -26,6 +26,7 @@ from shiftwise_pipeline.export_marts import (
     make_run_id,
     measure_detection,
     parquet_bytes_to_table,
+    recover_latest_export,
     sanitize_period,
     sanitize_run_id,
     sanitize_state,
@@ -442,6 +443,8 @@ def test_period_and_run_id_path_handling() -> None:
         sanitize_period("2026-04-30_2025-10-01")
     with pytest.raises(ExportError):
         sanitize_period("../2025-10-01_2026-04-30")
+    with pytest.raises(ExportError, match="Invalid report period"):
+        sanitize_period("2025-13-01_2026-04-30")
     assert sanitize_run_id("export-20251231T120000Z-abcd1234")
     with pytest.raises(ExportError):
         sanitize_run_id("../escape")
@@ -743,6 +746,96 @@ def test_concurrent_filing_keeps_sidecar_in_sync(
     assert len(successes) == 1
     assert len(failures) == 1
     assert isinstance(outcomes[failures[0]], FiledReportExistsError)
+
+
+def test_missing_latest_is_restored_from_previous_export(tmp_path: Path) -> None:
+    _export_latest(tmp_path)
+    root = tmp_path / "exports"
+    latest = root / "latest"
+    previous = root / ".latest-previous"
+    latest.rename(previous)
+    assert not latest.exists()
+    recovered = recover_latest_export(root)
+    assert recovered == latest
+    assert (latest / "export_manifest.json").is_file()
+    assert (latest / "rpt_md_ewa_annual.parquet").is_file()
+    assert not previous.exists()
+
+
+def test_retry_does_not_delete_previous_when_latest_is_missing(tmp_path: Path) -> None:
+    _export_latest(tmp_path)
+    root = tmp_path / "exports"
+    latest = root / "latest"
+    previous = root / ".latest-previous"
+    latest.rename(previous)
+    _export_latest(tmp_path, run_id="run-002")
+    assert (root / "latest" / "export_manifest.json").is_file()
+    manifest = json.loads((root / "latest" / "export_manifest.json").read_text(encoding="utf-8"))
+    assert manifest["run_id"] == "run-002"
+    for name, meta in manifest["tables"].items():
+        path = root / "latest" / f"{name}.parquet"
+        assert path.is_file()
+        assert sha256_bytes(path.read_bytes()) == meta["sha256"]
+
+
+def test_parallel_exports_publish_a_complete_latest(tmp_path: Path) -> None:
+    errors: list[BaseException] = []
+
+    def run_export(index: int) -> None:
+        try:
+            _export_latest(tmp_path, run_id=f"parallel-{index}")
+        except Exception as exc:
+            errors.append(exc)
+
+    threads = [threading.Thread(target=run_export, args=(index,)) for index in range(6)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(timeout=30)
+    assert errors == []
+    latest = tmp_path / "exports" / "latest"
+    manifest = json.loads((latest / "export_manifest.json").read_text(encoding="utf-8"))
+    for name, meta in manifest["tables"].items():
+        path = latest / f"{name}.parquet"
+        assert path.is_file(), name
+        assert sha256_bytes(path.read_bytes()) == meta["sha256"]
+    filed = file_maryland_report(
+        run_id="parallel-file",
+        exports_root=tmp_path / "exports",
+        filed_at=STAMP,
+        publish_remote=False,
+    )
+    assert filed.is_file()
+
+
+def test_filing_refuses_when_a_manifest_table_is_missing(tmp_path: Path) -> None:
+    _export_latest(tmp_path)
+    (tmp_path / "exports" / "latest" / "dim_date.parquet").unlink()
+    with pytest.raises(ExportError, match="export is incomplete"):
+        file_maryland_report(
+            run_id="missing-dim",
+            exports_root=tmp_path / "exports",
+            filed_at=STAMP,
+            publish_remote=False,
+        )
+
+
+def test_corrupt_filed_sidecar_raises_export_error(tmp_path: Path) -> None:
+    _export_latest(tmp_path)
+    filed = file_maryland_report(
+        run_id="corrupt-sidecar",
+        exports_root=tmp_path / "exports",
+        filed_at=STAMP,
+        publish_remote=False,
+    )
+    filed.with_suffix(".checksums.json").write_text("{not-json", encoding="utf-8")
+    with pytest.raises(ExportError, match="not valid JSON"):
+        file_maryland_report(
+            run_id="corrupt-sidecar",
+            exports_root=tmp_path / "exports",
+            filed_at=STAMP,
+            publish_remote=False,
+        )
 
 
 def test_file_report_cli_exits_cleanly_after_success(tmp_path: Path) -> None:

@@ -52,8 +52,6 @@ def is_bls_unreachable(exc: BaseException) -> bool:
             return True
         if isinstance(current, httpx.HTTPStatusError) and current.response.status_code >= 500:
             return True
-        if isinstance(current, RuntimeError) and "REQUEST_NOT_PROCESSED" in str(current):
-            return True
         current = current.__cause__ or current.__context__
     return False
 

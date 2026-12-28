@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import os
 from pathlib import Path
 
@@ -28,11 +29,21 @@ def latest_exports_dir() -> Path:
     return repo_root() / "exports" / "latest"
 
 
+def recover_latest_exports(exports_root: Path | None = None) -> Path:
+    root = exports_root or (repo_root() / "exports")
+    latest = root / "latest"
+    previous = root / ".latest-previous"
+    if not latest.exists() and previous.is_dir():
+        with contextlib.suppress(OSError):
+            previous.rename(latest)
+    return latest
+
+
 def exports_dir() -> Path:
     override = os.environ.get("SHIFTWISE_EXPORTS_DIR", "").strip()
     if override:
         return Path(override)
-    latest = latest_exports_dir()
+    latest = recover_latest_exports()
     if any(latest.glob("*.parquet")):
         return latest
     return sample_exports_dir()

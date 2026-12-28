@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import ctypes
+import ctypes.util
 import fcntl
 import hashlib
 import io
@@ -9,7 +11,9 @@ import json
 import os
 import re
 import shutil
+import sys
 import threading
+import uuid
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -103,8 +107,11 @@ def sanitize_period(period: str) -> str:
     if not PERIOD_PATTERN.fullmatch(cleaned):
         raise ExportError(f"Invalid report period: {period!r}")
     start_text, end_text = cleaned.split("_", 1)
-    start = date.fromisoformat(start_text)
-    end = date.fromisoformat(end_text)
+    try:
+        start = date.fromisoformat(start_text)
+        end = date.fromisoformat(end_text)
+    except ValueError as exc:
+        raise ExportError(f"Invalid report period: {period!r}") from exc
     if end < start:
         raise ExportError(f"Report period ends before it starts: {period!r}")
     return cleaned
@@ -485,6 +492,67 @@ def _exclusive_file_lock(lock_path: Path) -> Iterator[None]:
             fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
 
 
+def recover_latest_export(exports_root: Path) -> Path:
+    latest_dir = exports_root / "latest"
+    previous_dir = exports_root / ".latest-previous"
+    if not latest_dir.exists() and previous_dir.is_dir():
+        previous_dir.rename(latest_dir)
+    elif (
+        latest_dir.is_dir()
+        and previous_dir.exists()
+        and (latest_dir / "export_manifest.json").is_file()
+    ):
+        shutil.rmtree(previous_dir)
+    return latest_dir
+
+
+def _rename_exchange(left: Path, right: Path) -> None:
+    libc_name = ctypes.util.find_library("c")
+    if libc_name is None:
+        raise ExportError("Atomic export publish requires a C library")
+    libc = ctypes.CDLL(libc_name, use_errno=True)
+    left_b = os.fsencode(left)
+    right_b = os.fsencode(right)
+    if sys.platform.startswith("linux"):
+        renameat2 = libc.renameat2
+        renameat2.argtypes = [
+            ctypes.c_int,
+            ctypes.c_char_p,
+            ctypes.c_int,
+            ctypes.c_char_p,
+            ctypes.c_uint,
+        ]
+        renameat2.restype = ctypes.c_int
+        result = renameat2(-100, left_b, -100, right_b, 2)
+    elif sys.platform == "darwin":
+        renamex_np = libc.renamex_np
+        renamex_np.argtypes = [ctypes.c_char_p, ctypes.c_char_p, ctypes.c_uint]
+        renamex_np.restype = ctypes.c_int
+        result = renamex_np(left_b, right_b, 0x00000002)
+    else:
+        raise ExportError(f"Atomic export publish is not supported on {sys.platform}")
+    if result != 0:
+        err = ctypes.get_errno()
+        raise OSError(err, os.strerror(err), str(left), None, str(right))
+
+
+def publish_staged_export(exports_root: Path, staging_dir: Path) -> Path:
+    recover_latest_export(exports_root)
+    latest_dir = exports_root / "latest"
+    if latest_dir.exists():
+        _rename_exchange(staging_dir, latest_dir)
+        shutil.rmtree(staging_dir)
+    else:
+        staging_dir.rename(latest_dir)
+    return latest_dir
+
+
+def _cleanup_staging_dirs(exports_root: Path, keep: Path | None = None) -> None:
+    for path in exports_root.glob(".latest-staging*"):
+        if path.is_dir() and path != keep:
+            shutil.rmtree(path)
+
+
 def _filed_paths(exports_root: Path, state: str, period: str, run_id: str) -> tuple[Path, Path]:
     folder = exports_root / "filed" / state / period
     return folder / f"{run_id}.parquet", folder / f"{run_id}.checksums.json"
@@ -573,10 +641,24 @@ def _checksum_payload_without_filed_at(payload: dict[str, Any]) -> dict[str, Any
 
 
 def _load_checksum_payload(raw: bytes) -> dict[str, Any]:
-    payload = json.loads(raw.decode("utf-8"))
+    try:
+        payload = json.loads(raw.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise ExportError("Filed checksums file is not valid JSON") from exc
     if not isinstance(payload, dict):
         raise ExportError("Filed checksums file is not a JSON object")
     return payload
+
+
+def _validate_latest_manifest(latest_dir: Path, manifest: dict[str, Any]) -> None:
+    tables_meta = manifest.get("tables")
+    if not isinstance(tables_meta, dict) or not tables_meta:
+        raise ExportError("Refusing to file: the export is incomplete. Run make export again")
+    for name, meta in tables_meta.items():
+        path = latest_dir / f"{name}.parquet"
+        expected = meta.get("sha256") if isinstance(meta, dict) else None
+        if not path.is_file() or expected != sha256_bytes(path.read_bytes()):
+            raise ExportError("Refusing to file: the export is incomplete. Run make export again")
 
 
 def file_maryland_report(
@@ -596,6 +678,8 @@ def file_maryland_report(
     if remote is None and publish_remote and resolved.use_r2:
         remote = get_storage(resolved)
 
+    with _exclusive_file_lock(root / ".export.lock"):
+        recover_latest_export(root)
     latest_dir = root / "latest"
     report_path = latest_dir / "rpt_md_ewa_annual.parquet"
     tieout_path = latest_dir / "rpt_md_tieout.parquet"
@@ -609,20 +693,14 @@ def file_maryland_report(
     ):
         raise ExportError("Refusing to file: latest report exports are missing")
     report_bytes = report_path.read_bytes()
-    tieout_bytes = tieout_path.read_bytes()
     report = parquet_file_to_table(report_path)
     tieout = parquet_file_to_table(tieout_path)
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     input_checksums = manifest.get("input_checksums")
     if not isinstance(input_checksums, dict) or not input_checksums:
         raise ExportError("Refusing to file: export manifest is missing input checksums")
+    _validate_latest_manifest(latest_dir, manifest)
     report_sha = sha256_bytes(report_bytes)
-    tieout_sha = sha256_bytes(tieout_bytes)
-    tables_meta = manifest.get("tables") or {}
-    report_meta = tables_meta.get("rpt_md_ewa_annual") or {}
-    tieout_meta = tables_meta.get("rpt_md_tieout") or {}
-    if report_meta.get("sha256") != report_sha or tieout_meta.get("sha256") != tieout_sha:
-        raise ExportError("Refusing to file: the export is incomplete. Run make export again")
     tieout_passed = _tieout_passed(tieout)
     if report.num_rows == 0 or tieout_passed is not True:
         raise ExportError("Refusing to file: the report is empty or its tie-out did not pass")
@@ -761,50 +839,50 @@ def export_marts(
             detection_table = detection_table.slice(0, 0)
 
         latest_dir = root / "latest"
-        staging_dir = root / ".latest-staging"
-        if staging_dir.exists():
-            shutil.rmtree(staging_dir)
-        staging_dir.mkdir(parents=True, exist_ok=True)
+        staging_dir = root / f".latest-staging-{resolved_run_id}-{os.getpid()}-{uuid.uuid4().hex}"
         written = {
             **tables,
             "app_health": health_table,
             "defect_detection": detection_table,
         }
         staged_payloads: dict[str, bytes] = {}
-        for name, table in written.items():
-            payload = table_to_parquet_bytes(table)
-            checksums[name] = sha256_bytes(payload)
-            staged_payloads[name] = payload
-            _write_local(staging_dir / f"{name}.parquet", payload)
+        with _exclusive_file_lock(root / ".export.lock"):
+            recover_latest_export(root)
+            _cleanup_staging_dirs(root)
+            staging_dir.mkdir(parents=True, exist_ok=True)
+            try:
+                for name, table in written.items():
+                    payload = table_to_parquet_bytes(table)
+                    checksums[name] = sha256_bytes(payload)
+                    staged_payloads[name] = payload
+                    _write_local(staging_dir / f"{name}.parquet", payload)
 
-        manifest = {
-            "run_id": resolved_run_id,
-            "exported_at": stamp.isoformat(),
-            "tables": {
-                name: {"rows": table.num_rows, "sha256": checksums[name]}
-                for name, table in written.items()
-            },
-            "health": health,
-            "detection": {
-                "planted": detection["planted"],
-                "detected": detection["detected"],
-                "detection_rate": detection["detection_rate"],
-                "missed": detection["missed"],
-            },
-            "input_checksums": input_checksums,
-        }
-        manifest_bytes = (
-            json.dumps(manifest, indent=2, sort_keys=True, default=str).encode("utf-8") + b"\n"
-        )
-        _write_local(staging_dir / "export_manifest.json", manifest_bytes)
-        previous_dir = root / ".latest-previous"
-        if previous_dir.exists():
-            shutil.rmtree(previous_dir)
-        if latest_dir.exists():
-            latest_dir.rename(previous_dir)
-        staging_dir.rename(latest_dir)
-        if previous_dir.exists():
-            shutil.rmtree(previous_dir)
+                manifest = {
+                    "run_id": resolved_run_id,
+                    "exported_at": stamp.isoformat(),
+                    "tables": {
+                        name: {"rows": table.num_rows, "sha256": checksums[name]}
+                        for name, table in written.items()
+                    },
+                    "health": health,
+                    "detection": {
+                        "planted": detection["planted"],
+                        "detected": detection["detected"],
+                        "detection_rate": detection["detection_rate"],
+                        "missed": detection["missed"],
+                    },
+                    "input_checksums": input_checksums,
+                }
+                manifest_bytes = (
+                    json.dumps(manifest, indent=2, sort_keys=True, default=str).encode("utf-8")
+                    + b"\n"
+                )
+                _write_local(staging_dir / "export_manifest.json", manifest_bytes)
+                latest_dir = publish_staged_export(root, staging_dir)
+            except Exception:
+                if staging_dir.exists():
+                    shutil.rmtree(staging_dir)
+                raise
         if remote is not None:
             for name, payload in staged_payloads.items():
                 remote.write_bytes(f"exports/latest/{name}.parquet", payload)

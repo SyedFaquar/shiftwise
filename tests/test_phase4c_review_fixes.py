@@ -262,13 +262,16 @@ def test_extract_continues_when_bls_is_unreachable(
     pipeline_main.main()
 
 
-def test_extract_continues_when_bls_does_not_process_the_request(
+def test_extract_fails_when_bls_does_not_process_the_request(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from shiftwise_pipeline import __main__ as pipeline_main
+    from shiftwise_pipeline.extract_bls import is_bls_unreachable
 
     config = _config(tmp_path, monkeypatch)
     storage = LocalStorage(config.storage_root)
+    error = RuntimeError("BLS request failed: REQUEST_NOT_PROCESSED")
+    assert is_bls_unreachable(error) is False
     monkeypatch.setattr(pipeline_main, "get_storage", lambda: storage)
     monkeypatch.setattr(
         pipeline_main,
@@ -278,13 +281,12 @@ def test_extract_continues_when_bls_does_not_process_the_request(
     monkeypatch.setattr(
         pipeline_main,
         "extract_bls",
-        lambda storage: (_ for _ in ()).throw(
-            RuntimeError("BLS request failed: REQUEST_NOT_PROCESSED")
-        ),
+        lambda storage: (_ for _ in ()).throw(error),
     )
     monkeypatch.setattr(pipeline_main, "record_extract_heartbeat", lambda *args, **kwargs: None)
     monkeypatch.setattr(pipeline_main.sys, "argv", ["shiftwise_pipeline", "extract"])
-    pipeline_main.main()
+    with pytest.raises(SystemExit):
+        pipeline_main.main()
 
 
 def test_extract_fails_on_unexpected_bls_errors(

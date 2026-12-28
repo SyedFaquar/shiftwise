@@ -24,7 +24,7 @@ from app.lib.data import (
     require_parquet,
     tieout_summary,
 )
-from app.lib.paths import REQUIRED_TABLES, export_cache_token, repo_root
+from app.lib.paths import REQUIRED_TABLES, export_cache_token, recover_latest_exports, repo_root
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 APP_ROOT = REPO_ROOT / "app"
@@ -231,6 +231,17 @@ def test_app_pages_use_cache_and_never_query_the_warehouse() -> None:
     assert 'url_path="state_report"' in entry
     for banned in ("duckdb", "snowflake", "SHIFTWISE_DUCKDB", "dbt"):
         assert banned not in combined.lower()
+
+
+def test_app_restores_latest_from_previous_export(tmp_path: Path) -> None:
+    latest = tmp_path / "latest"
+    previous = tmp_path / ".latest-previous"
+    previous.mkdir()
+    (previous / "app_health.parquet").write_bytes(b"parquet")
+    recovered = recover_latest_exports(tmp_path)
+    assert recovered == latest
+    assert (latest / "app_health.parquet").is_file()
+    assert not previous.exists()
 
 
 def test_export_cache_token_changes_when_manifest_mtime_changes(tmp_path: Path) -> None:

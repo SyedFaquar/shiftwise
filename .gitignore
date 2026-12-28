@@ -101,7 +101,9 @@ exports/filed/
 # Local pipeline exports stay untracked so a full run cannot overwrite the sample.
 exports/latest/
 exports/.latest-staging/
+exports/.latest-staging-*/
 exports/.latest-previous/
+exports/.export.lock
 
 # Community Cloud sample exports are committed.
 !exports/sample/

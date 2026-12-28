@@ -199,3 +199,9 @@ belong in `docs/adr/`.
 - `make file-report` reads Parquet on the calling thread and collects garbage
   before exit so Arrow scanner workers cannot abort the process after a
   successful filing.
+- Export publish uses a per-run staging directory, an export lock, and an
+  atomic directory exchange so `exports/latest/` stays readable. A missing
+  `latest/` is restored from `.latest-previous` when that copy exists.
+- Filing checks every manifest-listed Parquet file and checksum. Corrupt
+  checksums JSON and invalid report periods raise handled export errors.
+- `make extract` treats BLS `REQUEST_NOT_PROCESSED` as an API failure.
