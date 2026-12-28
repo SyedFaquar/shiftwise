@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import ctypes
 import ctypes.util
-import fcntl
 import hashlib
 import io
 import json
@@ -481,15 +480,39 @@ def _atomic_write_bytes(path: Path, data: bytes) -> None:
             tmp_path.unlink()
 
 
+def _lock_file(handle: Any, exclusive: bool) -> None:
+    try:
+        import fcntl
+    except ImportError:
+        fcntl = None
+    if fcntl is not None:
+        fcntl.flock(handle.fileno(), fcntl.LOCK_EX if exclusive else fcntl.LOCK_UN)
+        return
+    try:
+        import msvcrt
+    except ImportError as exc:
+        raise ExportError("File locking requires fcntl or msvcrt") from exc
+    handle.seek(0)
+    if handle.read(1) == "":
+        handle.write("0")
+        handle.flush()
+    handle.seek(0)
+    msvcrt.locking(
+        handle.fileno(),
+        msvcrt.LK_LOCK if exclusive else msvcrt.LK_UNLCK,
+        1,
+    )
+
+
 @contextmanager
 def _exclusive_file_lock(lock_path: Path) -> Iterator[None]:
     lock_path.parent.mkdir(parents=True, exist_ok=True)
     with lock_path.open("a+", encoding="utf-8") as handle:
-        fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
+        _lock_file(handle, exclusive=True)
         try:
             yield
         finally:
-            fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+            _lock_file(handle, exclusive=False)
 
 
 def _export_dir_is_complete(directory: Path) -> bool:

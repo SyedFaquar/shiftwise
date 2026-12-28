@@ -208,3 +208,8 @@ belong in `docs/adr/`.
 - The README landing test stubs BLS with `SHIFTWISE_BLS_FIXTURE` so `make test`
   does not depend on the live BLS API. Production extract still fail-closes on
   `REQUEST_NOT_PROCESSED`.
+- `make extract` skips BLS for any `httpx.TransportError`, including proxy
+  blocks and dropped connections. HTTP 401, `REQUEST_NOT_PROCESSED`, and
+  parser bugs still fail the command.
+- Export and filing locks import `fcntl` lazily and fall back to `msvcrt` on
+  Windows so other pipeline commands can start.

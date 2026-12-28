@@ -293,6 +293,47 @@ def test_extract_fails_when_bls_does_not_process_the_request(
         pipeline_main.main()
 
 
+@pytest.mark.parametrize(
+    "error",
+    [
+        httpx.ProxyError("proxy blocked BLS"),
+        httpx.RemoteProtocolError("connection dropped"),
+    ],
+)
+def test_extract_continues_when_bls_transport_fails(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, error: Exception
+) -> None:
+    from shiftwise_pipeline import __main__ as pipeline_main
+    from shiftwise_pipeline.extract_bls import is_bls_unreachable
+
+    config = _config(tmp_path, monkeypatch)
+    storage = LocalStorage(config.storage_root)
+    assert is_bls_unreachable(error) is True
+    monkeypatch.setattr(pipeline_main, "get_storage", lambda: storage)
+    monkeypatch.setattr(
+        pipeline_main,
+        "extract_supabase",
+        lambda storage: {"employers": {"row_count": 0}},
+    )
+    monkeypatch.setattr(
+        pipeline_main,
+        "extract_bls",
+        lambda storage: (_ for _ in ()).throw(error),
+    )
+    monkeypatch.setattr(pipeline_main, "record_extract_heartbeat", lambda *args, **kwargs: None)
+    monkeypatch.setattr(pipeline_main.sys, "argv", ["shiftwise_pipeline", "extract"])
+    pipeline_main.main()
+
+
+def test_bls_http_401_is_not_treated_as_unreachable() -> None:
+    from shiftwise_pipeline.extract_bls import is_bls_unreachable
+
+    request = httpx.Request("POST", "https://example.invalid/bls")
+    response = httpx.Response(401, request=request)
+    error = httpx.HTTPStatusError("unauthorized", request=request, response=response)
+    assert is_bls_unreachable(error) is False
+
+
 def test_extract_fails_on_unexpected_bls_errors(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

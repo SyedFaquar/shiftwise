@@ -748,6 +748,34 @@ def test_concurrent_filing_keeps_sidecar_in_sync(
     assert isinstance(outcomes[failures[0]], FiledReportExistsError)
 
 
+def test_file_lock_falls_back_when_fcntl_is_missing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import builtins
+    import sys
+    import types
+
+    from shiftwise_pipeline.export_marts import _exclusive_file_lock
+
+    real_import = builtins.__import__
+
+    def fake_import(name: str, *args: object, **kwargs: object) -> object:
+        if name == "fcntl":
+            raise ImportError("simulated missing fcntl")
+        return real_import(name, *args, **kwargs)
+
+    fake_msvcrt = types.SimpleNamespace(
+        LK_LOCK=1,
+        LK_UNLCK=0,
+        locking=lambda *_args, **_kwargs: None,
+    )
+    monkeypatch.setattr(builtins, "__import__", fake_import)
+    monkeypatch.delitem(sys.modules, "fcntl", raising=False)
+    monkeypatch.setitem(sys.modules, "msvcrt", fake_msvcrt)
+    with _exclusive_file_lock(tmp_path / "export.lock"):
+        assert (tmp_path / "export.lock").is_file()
+
+
 def test_missing_latest_is_restored_from_previous_export(tmp_path: Path) -> None:
     _export_latest(tmp_path)
     root = tmp_path / "exports"

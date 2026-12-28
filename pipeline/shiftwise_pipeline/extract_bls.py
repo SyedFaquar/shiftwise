@@ -43,9 +43,7 @@ def is_bls_unreachable(exc: BaseException) -> bool:
         if isinstance(
             current,
             (
-                httpx.ConnectError,
-                httpx.TimeoutException,
-                httpx.NetworkError,
+                httpx.TransportError,
                 ConnectionError,
                 TimeoutError,
                 socket.gaierror,
