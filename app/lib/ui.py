@@ -8,7 +8,7 @@ from pathlib import Path
 import pandas as pd
 import streamlit as st
 
-from app.lib.data import format_last_run, health_snapshot, load_app_tables
+from app.lib.data import STALE_AFTER_DAYS, format_last_run, health_snapshot, load_app_tables
 from app.lib.paths import export_cache_token, exports_dir, is_sample_exports
 
 
@@ -24,7 +24,12 @@ def cached_load_status(directory: str, cache_token: str) -> dict[str, dict[str, 
     _ = cache_token
     loaded = load_app_tables(Path(directory))
     return {
-        name: {"missing": result.missing, "empty": result.empty, "path": str(result.path)}
+        name: {
+            "missing": result.missing,
+            "empty": result.empty,
+            "invalid": result.invalid,
+            "path": str(result.path),
+        }
         for name, result in loaded.items()
     }
 
@@ -36,6 +41,16 @@ def current_exports_dir() -> Path:
 def render_missing_exports(directory: Path | None = None) -> bool:
     root = directory or current_exports_dir()
     status = cached_load_status(str(root), export_cache_token(root))
+    invalid = [name for name, item in status.items() if item.get("invalid")]
+    if invalid:
+        st.error(
+            "The current export is invalid or unreadable. Run `make export` again, "
+            "or use the committed sample files in `exports/sample/`."
+        )
+        st.write("Invalid tables:")
+        for name in invalid:
+            st.write(f"- `{name}.parquet`")
+        return True
     missing = [name for name, item in status.items() if item["missing"]]
     if not missing:
         return False
@@ -72,7 +87,7 @@ def render_health_strip(health_frame: pd.DataFrame) -> dict[str, object]:
         "n/a" if rate is None else f"{rate:.0%}",
     )
     if snapshot["stale"]:
-        st.warning("Data-through date is stale relative to the export run.")
+        st.warning(f"Data-through date is more than {STALE_AFTER_DAYS} days before today.")
     if snapshot["tieout_passed"] is False:
         st.error("Maryland tie-out failed. Open the State report page for the checks.")
     elif snapshot["tieout_passed"] is True:

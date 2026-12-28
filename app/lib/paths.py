@@ -48,9 +48,14 @@ def is_sample_exports(directory: Path | None = None) -> bool:
 
 def export_cache_token(directory: Path | None = None) -> str:
     root = directory or exports_dir()
+    parts = [str(root)]
     manifest = root / "export_manifest.json"
-    mtime = manifest.stat().st_mtime_ns if manifest.is_file() else 0
-    return f"{root}:{mtime}"
+    parts.append(str(manifest.stat().st_mtime_ns if manifest.is_file() else 0))
+    for name in REQUIRED_TABLES:
+        path = root / f"{name}.parquet"
+        mtime = path.stat().st_mtime_ns if path.is_file() else 0
+        parts.append(f"{name}:{mtime}")
+    return "|".join(parts)
 
 
 def table_path(name: str, directory: Path | None = None) -> Path:

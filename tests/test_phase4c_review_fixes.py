@@ -8,6 +8,7 @@ import subprocess
 from pathlib import Path
 
 import duckdb
+import httpx
 import pytest
 from tests.test_phase3_dbt import _run_dbt
 from tests.test_phase3_load import _config
@@ -254,8 +255,57 @@ def test_extract_continues_when_bls_is_unreachable(
     monkeypatch.setattr(
         pipeline_main,
         "extract_bls",
-        lambda storage: (_ for _ in ()).throw(RuntimeError("BLS request failed: blocked")),
+        lambda storage: (_ for _ in ()).throw(httpx.ConnectError("connection refused")),
     )
     monkeypatch.setattr(pipeline_main, "record_extract_heartbeat", lambda *args, **kwargs: None)
     monkeypatch.setattr(pipeline_main.sys, "argv", ["shiftwise_pipeline", "extract"])
     pipeline_main.main()
+
+
+def test_extract_continues_when_bls_does_not_process_the_request(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from shiftwise_pipeline import __main__ as pipeline_main
+
+    config = _config(tmp_path, monkeypatch)
+    storage = LocalStorage(config.storage_root)
+    monkeypatch.setattr(pipeline_main, "get_storage", lambda: storage)
+    monkeypatch.setattr(
+        pipeline_main,
+        "extract_supabase",
+        lambda storage: {"employers": {"row_count": 0}},
+    )
+    monkeypatch.setattr(
+        pipeline_main,
+        "extract_bls",
+        lambda storage: (_ for _ in ()).throw(
+            RuntimeError("BLS request failed: REQUEST_NOT_PROCESSED")
+        ),
+    )
+    monkeypatch.setattr(pipeline_main, "record_extract_heartbeat", lambda *args, **kwargs: None)
+    monkeypatch.setattr(pipeline_main.sys, "argv", ["shiftwise_pipeline", "extract"])
+    pipeline_main.main()
+
+
+def test_extract_fails_on_unexpected_bls_errors(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from shiftwise_pipeline import __main__ as pipeline_main
+
+    config = _config(tmp_path, monkeypatch)
+    storage = LocalStorage(config.storage_root)
+    monkeypatch.setattr(pipeline_main, "get_storage", lambda: storage)
+    monkeypatch.setattr(
+        pipeline_main,
+        "extract_supabase",
+        lambda storage: {"employers": {"row_count": 0}},
+    )
+    monkeypatch.setattr(
+        pipeline_main,
+        "extract_bls",
+        lambda storage: (_ for _ in ()).throw(KeyError("series_id")),
+    )
+    monkeypatch.setattr(pipeline_main, "record_extract_heartbeat", lambda *args, **kwargs: None)
+    monkeypatch.setattr(pipeline_main.sys, "argv", ["shiftwise_pipeline", "extract"])
+    with pytest.raises(SystemExit):
+        pipeline_main.main()

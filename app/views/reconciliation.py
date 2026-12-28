@@ -21,8 +21,8 @@ def render() -> None:
 
     st.subheader("Breaks by pay period")
     st.caption(
-        "Counts include every settlement file version, so a corrected v2 file can "
-        "still show the v1 defects that reconciliation caught."
+        "Summary counts each break transfer once at its latest file version. "
+        "Drill-down still lists every file version."
     )
     if breaks.empty:
         st.info("No reconciliation break rows are present in the current export.")

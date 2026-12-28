@@ -183,3 +183,19 @@ belong in `docs/adr/`.
   from `filed_at`, and refuses a checksums file whose `report_sha256` does
   not match the report.
 - Publishing `landing_v1` skips files whose checksum already landed.
+
+## 2026-12-28 — Phase 4c third review fixes
+
+- Filing refuses an export whose manifest checksum does not match the report
+  file. `make export` writes a staging directory and swaps it into
+  `exports/latest/` so the manifest and files stay together.
+- `make extract` skips BLS only for connection, DNS, timeout, and HTTP 5xx
+  failures. Other BLS errors still fail the command.
+- Filing locks each run id, writes Parquet and checksums atomically, and
+  recovers a partial local file when no sidecar exists. Tie-out refusal uses
+  `rpt_md_tieout` rows, not the health flag.
+- The app handles unreadable Parquet, includes Parquet mtimes in the cache
+  token, and matches stale and reconciliation copy to the actual rules.
+- `make file-report` reads Parquet on the calling thread and collects garbage
+  before exit so Arrow scanner workers cannot abort the process after a
+  successful filing.

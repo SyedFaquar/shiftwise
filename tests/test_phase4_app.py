@@ -11,6 +11,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 from app.lib.data import (
+    InvalidExportError,
     MissingExportError,
     breaks_by_pay_period,
     detection_summary,
@@ -240,6 +241,37 @@ def test_export_cache_token_changes_when_manifest_mtime_changes(tmp_path: Path) 
     os.utime(manifest, ns=(manifest.stat().st_atime_ns, manifest.stat().st_mtime_ns + 1_000_000))
     second = export_cache_token(tmp_path)
     assert first != second
+
+
+def test_export_cache_token_changes_when_parquet_mtime_changes(tmp_path: Path) -> None:
+    parquet_path = tmp_path / "mart_reconciliation.parquet"
+    parquet_path.write_bytes(b"parquet")
+    first = export_cache_token(tmp_path)
+    os.utime(
+        parquet_path,
+        ns=(parquet_path.stat().st_atime_ns, parquet_path.stat().st_mtime_ns + 1_000_000),
+    )
+    second = export_cache_token(tmp_path)
+    assert first != second
+
+
+def test_corrupt_parquet_returns_invalid_load_result(tmp_path: Path) -> None:
+    (tmp_path / "mart_reconciliation.parquet").write_bytes(b"PARTIAL")
+    result = load_parquet("mart_reconciliation", tmp_path)
+    assert result.invalid is True
+    assert result.missing is False
+    assert result.frame.empty
+    with pytest.raises(InvalidExportError, match="Invalid export"):
+        require_parquet("mart_reconciliation", tmp_path)
+
+
+def test_app_copy_matches_stale_rule_and_latest_break_counts() -> None:
+    ui = (APP_ROOT / "lib" / "ui.py").read_text(encoding="utf-8")
+    reconciliation = (APP_ROOT / "views" / "reconciliation.py").read_text(encoding="utf-8")
+    assert "more than {STALE_AFTER_DAYS} days before today" in ui
+    assert "stale relative to the export run" not in ui
+    assert "latest file version" in reconciliation
+    assert "every settlement file version" not in reconciliation
 
 
 def test_committed_sample_exports_load_when_present() -> None:

@@ -2,11 +2,16 @@
 
 from __future__ import annotations
 
+import fcntl
 import hashlib
 import io
 import json
 import os
 import re
+import shutil
+import threading
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
@@ -175,7 +180,13 @@ def table_to_parquet_bytes(table: pa.Table) -> bytes:
 
 
 def parquet_bytes_to_table(data: bytes) -> pa.Table:
-    return pq.read_table(io.BytesIO(data))
+    # BytesIO is a Python file object. Keep the reader single-threaded so
+    # Arrow scanner workers cannot outlive the interpreter and abort on exit.
+    return pq.read_table(io.BytesIO(data), use_threads=False)
+
+
+def parquet_file_to_table(path: Path) -> pa.Table:
+    return pq.read_table(path, memory_map=False, use_threads=False)
 
 
 def checksum_table(table: pa.Table, keys: tuple[str, ...]) -> str:
@@ -446,8 +457,32 @@ def build_health_row(
 
 
 def _write_local(path: Path, data: bytes) -> None:
+    _atomic_write_bytes(path, data)
+
+
+def _atomic_write_bytes(path: Path, data: bytes) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_bytes(data)
+    tmp_path = path.with_name(f".{path.name}.{os.getpid()}.{threading.get_ident()}.tmp")
+    try:
+        with tmp_path.open("wb") as handle:
+            handle.write(data)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(tmp_path, path)
+    finally:
+        if tmp_path.exists():
+            tmp_path.unlink()
+
+
+@contextmanager
+def _exclusive_file_lock(lock_path: Path) -> Iterator[None]:
+    lock_path.parent.mkdir(parents=True, exist_ok=True)
+    with lock_path.open("a+", encoding="utf-8") as handle:
+        fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
 
 
 def _filed_paths(exports_root: Path, state: str, period: str, run_id: str) -> tuple[Path, Path]:
@@ -511,11 +546,13 @@ def _sync_filed_bytes(
     data: bytes,
     storage: StorageBackend | None,
     storage_key: str,
+    *,
+    replace_incomplete_local: bool = False,
 ) -> None:
     expected = sha256_bytes(data)
     local_sum = _local_checksum(local_path)
     remote_sum = _remote_checksum(storage, storage_key)
-    if local_sum is not None and local_sum != expected:
+    if local_sum is not None and local_sum != expected and not replace_incomplete_local:
         raise FiledReportExistsError(
             f"Filed report already exists at {local_path} with a different checksum"
         )
@@ -523,7 +560,7 @@ def _sync_filed_bytes(
         raise FiledReportExistsError(
             f"Filed report already exists at {storage_key} with a different checksum"
         )
-    if local_sum is None:
+    if local_sum != expected:
         _write_local(local_path, data)
     if storage is not None and remote_sum is None:
         storage.write_bytes(storage_key, data)
@@ -571,75 +608,92 @@ def file_maryland_report(
         or not manifest_path.is_file()
     ):
         raise ExportError("Refusing to file: latest report exports are missing")
-    report = parquet_bytes_to_table(report_path.read_bytes())
-    tieout = parquet_bytes_to_table(tieout_path.read_bytes())
-    health_table = parquet_bytes_to_table(health_path.read_bytes())
+    report_bytes = report_path.read_bytes()
+    tieout_bytes = tieout_path.read_bytes()
+    report = parquet_file_to_table(report_path)
+    tieout = parquet_file_to_table(tieout_path)
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     input_checksums = manifest.get("input_checksums")
     if not isinstance(input_checksums, dict) or not input_checksums:
         raise ExportError("Refusing to file: export manifest is missing input checksums")
+    report_sha = sha256_bytes(report_bytes)
+    tieout_sha = sha256_bytes(tieout_bytes)
+    tables_meta = manifest.get("tables") or {}
+    report_meta = tables_meta.get("rpt_md_ewa_annual") or {}
+    tieout_meta = tables_meta.get("rpt_md_tieout") or {}
+    if report_meta.get("sha256") != report_sha or tieout_meta.get("sha256") != tieout_sha:
+        raise ExportError("Refusing to file: the export is incomplete. Run make export again")
     tieout_passed = _tieout_passed(tieout)
-    if health_table.num_rows:
-        health_flag = health_table.column("tieout_passed")[0].as_py()
-        if health_flag is not None:
-            tieout_passed = bool(health_flag)
     if report.num_rows == 0 or tieout_passed is not True:
         raise ExportError("Refusing to file: the report is empty or its tie-out did not pass")
 
     state = sanitize_state("md")
     period = period_from_report(report)
     parquet_path, checksum_path = _filed_paths(root, state, period, resolved_run_id)
-    report_bytes = report_path.read_bytes()
-    report_sha = sha256_bytes(report_bytes)
     parquet_key = f"exports/filed/{state}/{period}/{resolved_run_id}.parquet"
     checksum_key = f"exports/filed/{state}/{period}/{resolved_run_id}.checksums.json"
-    local_report_sum = _local_checksum(parquet_path)
-    remote_report_sum = _remote_checksum(remote, parquet_key)
-    if local_report_sum is not None and local_report_sum != report_sha:
-        raise FiledReportExistsError(
-            "Filed report already exists for "
-            f"{state}/{period}/{resolved_run_id} with a different checksum"
-        )
-    if remote_report_sum is not None and remote_report_sum != report_sha:
-        raise FiledReportExistsError(
-            "Filed report already exists for "
-            f"{state}/{period}/{resolved_run_id} with a different checksum"
-        )
+    lock_path = parquet_path.with_suffix(".lock")
+    with _exclusive_file_lock(lock_path):
+        local_report_sum = _local_checksum(parquet_path)
+        remote_report_sum = _remote_checksum(remote, parquet_key)
+        local_sidecar_exists = checksum_path.is_file()
+        remote_sidecar_exists = remote is not None and remote.exists(checksum_key)
+        sidecar_exists = local_sidecar_exists or remote_sidecar_exists
+        if local_report_sum is not None and local_report_sum != report_sha and sidecar_exists:
+            raise FiledReportExistsError(
+                "Filed report already exists for "
+                f"{state}/{period}/{resolved_run_id} with a different checksum"
+            )
+        if remote_report_sum is not None and remote_report_sum != report_sha:
+            raise FiledReportExistsError(
+                "Filed report already exists for "
+                f"{state}/{period}/{resolved_run_id} with a different checksum"
+            )
 
-    expected_payload = {
-        "run_id": resolved_run_id,
-        "state": state,
-        "period": period,
-        "report_sha256": report_sha,
-        "input_checksums": input_checksums,
-        "tieout_passed": tieout_passed,
-    }
-    existing_checksum_bytes: bytes | None = None
-    if checksum_path.is_file():
-        existing_checksum_bytes = checksum_path.read_bytes()
-    elif remote is not None and remote.exists(checksum_key):
-        existing_checksum_bytes = remote.read_bytes(checksum_key)
-    if existing_checksum_bytes is not None:
-        existing_payload = _load_checksum_payload(existing_checksum_bytes)
-        if existing_payload.get("report_sha256") != report_sha:
-            raise FiledReportExistsError(
-                "Filed checksums already exist for "
-                f"{state}/{period}/{resolved_run_id} with a different report checksum"
+        expected_payload = {
+            "run_id": resolved_run_id,
+            "state": state,
+            "period": period,
+            "report_sha256": report_sha,
+            "input_checksums": input_checksums,
+            "tieout_passed": tieout_passed,
+        }
+        existing_checksum_bytes: bytes | None = None
+        if local_sidecar_exists:
+            existing_checksum_bytes = checksum_path.read_bytes()
+        elif remote_sidecar_exists and remote is not None:
+            existing_checksum_bytes = remote.read_bytes(checksum_key)
+        if existing_checksum_bytes is not None:
+            existing_payload = _load_checksum_payload(existing_checksum_bytes)
+            if existing_payload.get("report_sha256") != report_sha:
+                raise FiledReportExistsError(
+                    "Filed checksums already exist for "
+                    f"{state}/{period}/{resolved_run_id} with a different report checksum"
+                )
+            if _checksum_payload_without_filed_at(existing_payload) != expected_payload:
+                raise FiledReportExistsError(
+                    "Filed checksums already exist for "
+                    f"{state}/{period}/{resolved_run_id} with different content"
+                )
+            checksum_bytes = existing_checksum_bytes
+        else:
+            checksum_payload = {**expected_payload, "filed_at": stamp.isoformat()}
+            checksum_bytes = (
+                json.dumps(checksum_payload, indent=2, sort_keys=True, default=str).encode("utf-8")
+                + b"\n"
             )
-        if _checksum_payload_without_filed_at(existing_payload) != expected_payload:
-            raise FiledReportExistsError(
-                "Filed checksums already exist for "
-                f"{state}/{period}/{resolved_run_id} with different content"
-            )
-        checksum_bytes = existing_checksum_bytes
-    else:
-        checksum_payload = {**expected_payload, "filed_at": stamp.isoformat()}
-        checksum_bytes = (
-            json.dumps(checksum_payload, indent=2, sort_keys=True, default=str).encode("utf-8")
-            + b"\n"
+        _sync_filed_bytes(
+            parquet_path,
+            report_bytes,
+            remote,
+            parquet_key,
+            replace_incomplete_local=not sidecar_exists,
         )
-    _sync_filed_bytes(parquet_path, report_bytes, remote, parquet_key)
-    _sync_filed_bytes(checksum_path, checksum_bytes, remote, checksum_key)
+        _sync_filed_bytes(checksum_path, checksum_bytes, remote, checksum_key)
+        filed_sha = _local_checksum(parquet_path)
+        sidecar_payload = _load_checksum_payload(checksum_path.read_bytes())
+        if filed_sha != sidecar_payload.get("report_sha256"):
+            raise ExportError("Filed report checksum does not match its sidecar")
     return parquet_path
 
 
@@ -707,21 +761,21 @@ def export_marts(
             detection_table = detection_table.slice(0, 0)
 
         latest_dir = root / "latest"
-        latest_dir.mkdir(parents=True, exist_ok=True)
+        staging_dir = root / ".latest-staging"
+        if staging_dir.exists():
+            shutil.rmtree(staging_dir)
+        staging_dir.mkdir(parents=True, exist_ok=True)
         written = {
             **tables,
             "app_health": health_table,
             "defect_detection": detection_table,
         }
+        staged_payloads: dict[str, bytes] = {}
         for name, table in written.items():
             payload = table_to_parquet_bytes(table)
             checksums[name] = sha256_bytes(payload)
-            _publish_bytes(
-                latest_dir / f"{name}.parquet",
-                payload,
-                remote,
-                f"exports/latest/{name}.parquet",
-            )
+            staged_payloads[name] = payload
+            _write_local(staging_dir / f"{name}.parquet", payload)
 
         manifest = {
             "run_id": resolved_run_id,
@@ -742,12 +796,19 @@ def export_marts(
         manifest_bytes = (
             json.dumps(manifest, indent=2, sort_keys=True, default=str).encode("utf-8") + b"\n"
         )
-        _publish_bytes(
-            latest_dir / "export_manifest.json",
-            manifest_bytes,
-            remote,
-            "exports/latest/export_manifest.json",
-        )
+        _write_local(staging_dir / "export_manifest.json", manifest_bytes)
+        previous_dir = root / ".latest-previous"
+        if previous_dir.exists():
+            shutil.rmtree(previous_dir)
+        if latest_dir.exists():
+            latest_dir.rename(previous_dir)
+        staging_dir.rename(latest_dir)
+        if previous_dir.exists():
+            shutil.rmtree(previous_dir)
+        if remote is not None:
+            for name, payload in staged_payloads.items():
+                remote.write_bytes(f"exports/latest/{name}.parquet", payload)
+            remote.write_bytes("exports/latest/export_manifest.json", manifest_bytes)
 
         filed_path: Path | None = None
         if file_report:

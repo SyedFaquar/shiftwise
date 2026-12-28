@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import socket
 from datetime import UTC, datetime
 from typing import Any
 
@@ -30,6 +31,31 @@ JOLTS_QUITS_SERIES = {
     "restaurants": "JTS720000000000000QUR",
     "auto_services": "JTS810000000000000QUR",
 }
+
+
+def is_bls_unreachable(exc: BaseException) -> bool:
+    seen: set[int] = set()
+    current: BaseException | None = exc
+    while current is not None and id(current) not in seen:
+        seen.add(id(current))
+        if isinstance(
+            current,
+            (
+                httpx.ConnectError,
+                httpx.TimeoutException,
+                httpx.NetworkError,
+                ConnectionError,
+                TimeoutError,
+                socket.gaierror,
+            ),
+        ):
+            return True
+        if isinstance(current, httpx.HTTPStatusError) and current.response.status_code >= 500:
+            return True
+        if isinstance(current, RuntimeError) and "REQUEST_NOT_PROCESSED" in str(current):
+            return True
+        current = current.__cause__ or current.__context__
+    return False
 
 
 def _parse_rate(value: object) -> float | None:
@@ -62,7 +88,9 @@ def fetch_bls_payload(
         response.raise_for_status()
         payload = response.json()
     except Exception as exc:
-        raise RuntimeError(f"BLS request failed: {redact_exception(exc, [api_key])}") from None
+        if is_bls_unreachable(exc):
+            raise RuntimeError(f"BLS request failed: {redact_exception(exc, [api_key])}") from exc
+        raise
     finally:
         if owns_client:
             http.close()

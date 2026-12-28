@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import argparse
+import gc
 import json
 import os
 import sys
 
 from shiftwise_pipeline.export_marts import export_marts, file_maryland_report
-from shiftwise_pipeline.extract_bls import extract_bls
+from shiftwise_pipeline.extract_bls import extract_bls, is_bls_unreachable
 from shiftwise_pipeline.extract_supabase import extract_supabase
 from shiftwise_pipeline.heartbeat import record_extract_heartbeat
 from shiftwise_pipeline.land_files import land_files
@@ -90,6 +91,7 @@ def main() -> None:
                     indent=2,
                 )
             )
+            gc.collect()
             return
 
         if args.command in {"extract", "extract-supabase"}:
@@ -100,7 +102,7 @@ def main() -> None:
             try:
                 bls_result = extract_bls(storage=storage)
             except Exception as exc:
-                if args.command == "extract-bls":
+                if args.command == "extract-bls" or not is_bls_unreachable(exc):
                     raise
                 print(
                     json.dumps(

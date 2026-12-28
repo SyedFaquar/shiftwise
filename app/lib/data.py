@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any
 
 import pandas as pd
+import pyarrow as pa
 import pyarrow.parquet as pq
 
 from app.lib.paths import REQUIRED_TABLES, exports_dir, table_path
@@ -19,6 +20,10 @@ class MissingExportError(FileNotFoundError):
     """Raised when a required Parquet export is missing."""
 
 
+class InvalidExportError(ValueError):
+    """Raised when a Parquet export cannot be read."""
+
+
 @dataclass(frozen=True)
 class LoadResult:
     name: str
@@ -26,6 +31,7 @@ class LoadResult:
     path: Path
     missing: bool
     empty: bool
+    invalid: bool = False
 
 
 def _empty_frame() -> pd.DataFrame:
@@ -42,8 +48,18 @@ def load_parquet(name: str, directory: Path | None = None) -> LoadResult:
             missing=True,
             empty=True,
         )
-    table = pq.read_table(path)
-    frame = table.to_pandas()
+    try:
+        table = pq.read_table(path)
+        frame = table.to_pandas()
+    except (OSError, pa.ArrowInvalid, pa.ArrowException):
+        return LoadResult(
+            name=name,
+            frame=_empty_frame(),
+            path=path,
+            missing=False,
+            empty=True,
+            invalid=True,
+        )
     frame.columns = [str(column).lower() for column in frame.columns]
     return LoadResult(
         name=name,
@@ -58,6 +74,8 @@ def require_parquet(name: str, directory: Path | None = None) -> pd.DataFrame:
     result = load_parquet(name, directory)
     if result.missing:
         raise MissingExportError(f"Missing export: {result.path}")
+    if result.invalid:
+        raise InvalidExportError(f"Invalid export: {result.path}")
     return result.frame
 
 

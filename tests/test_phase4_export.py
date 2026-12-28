@@ -3,6 +3,11 @@
 from __future__ import annotations
 
 import json
+import os
+import subprocess
+import sys
+import threading
+import time
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -26,7 +31,7 @@ from shiftwise_pipeline.export_marts import (
     sanitize_state,
     table_to_parquet_bytes,
 )
-from shiftwise_pipeline.storage import LocalStorage
+from shiftwise_pipeline.storage import LocalStorage, sha256_bytes
 
 
 class MemoryReader:
@@ -540,6 +545,32 @@ def test_stale_checksums_file_must_match_report_sha(tmp_path: Path) -> None:
         )
 
 
+def test_interrupted_export_cannot_be_filed(tmp_path: Path) -> None:
+    _export_latest(tmp_path)
+    latest = tmp_path / "exports" / "latest"
+    old_manifest = (latest / "export_manifest.json").read_bytes()
+    changed = _warehouse()
+    changed.tables[("reports", "rpt_md_ewa_annual")] = _table(
+        {
+            "period_start": [datetime(2025, 10, 1).date()],
+            "period_end": [datetime(2026, 4, 30).date()],
+            "as_of_date": [datetime(2026, 7, 1).date()],
+            "report_field": ["transactions"],
+            "metric_value": [9.0],
+        }
+    )
+    _export_latest(tmp_path, reader=changed, run_id="run-002")
+    (latest / "export_manifest.json").write_bytes(old_manifest)
+    with pytest.raises(ExportError, match="export is incomplete"):
+        file_maryland_report(
+            run_id="run-001",
+            exports_root=tmp_path / "exports",
+            filed_at=STAMP,
+            publish_remote=False,
+        )
+    assert not (tmp_path / "exports" / "filed").exists()
+
+
 def test_detection_ignores_non_settlement_defects() -> None:
     breaks = _table(
         {
@@ -585,3 +616,164 @@ def test_checksum_table_is_order_independent() -> None:
 def test_make_run_id_is_stable_for_a_fixed_timestamp() -> None:
     assert make_run_id(STAMP) == make_run_id(STAMP)
     assert make_run_id(STAMP).startswith("export-20251231T120000Z-")
+
+
+def _rewrite_latest_report(tmp_path: Path, metric_value: float) -> None:
+    latest = tmp_path / "exports" / "latest"
+    table = _table(
+        {
+            "period_start": [datetime(2025, 10, 1).date()],
+            "period_end": [datetime(2026, 4, 30).date()],
+            "as_of_date": [datetime(2026, 7, 1).date()],
+            "report_field": ["transactions"],
+            "metric_value": [metric_value],
+        }
+    )
+    payload = table_to_parquet_bytes(table)
+    (latest / "rpt_md_ewa_annual.parquet").write_bytes(payload)
+    manifest_path = latest / "export_manifest.json"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    manifest["tables"]["rpt_md_ewa_annual"]["sha256"] = sha256_bytes(payload)
+    manifest_path.write_text(
+        json.dumps(manifest, indent=2, sort_keys=True) + "\n", encoding="utf-8"
+    )
+
+
+def test_filing_uses_tieout_rows_not_health_flag(tmp_path: Path) -> None:
+    _export_latest(tmp_path)
+    latest = tmp_path / "exports" / "latest"
+    failed = _table(
+        {
+            "check_name": ["report_transactions_vs_facts"],
+            "left_value": [3.0],
+            "right_value": [2.0],
+            "passed": [False],
+        }
+    )
+    payload = table_to_parquet_bytes(failed)
+    (latest / "rpt_md_tieout.parquet").write_bytes(payload)
+    manifest_path = latest / "export_manifest.json"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    manifest["tables"]["rpt_md_tieout"]["sha256"] = sha256_bytes(payload)
+    manifest_path.write_text(
+        json.dumps(manifest, indent=2, sort_keys=True) + "\n", encoding="utf-8"
+    )
+    health = parquet_bytes_to_table((latest / "app_health.parquet").read_bytes())
+    assert health.column("tieout_passed")[0].as_py() is True
+    with pytest.raises(ExportError, match="empty or its tie-out did not pass"):
+        file_maryland_report(
+            run_id="health-lie",
+            exports_root=tmp_path / "exports",
+            filed_at=STAMP,
+            publish_remote=False,
+        )
+    assert not (tmp_path / "exports" / "filed").exists()
+
+
+def test_partial_filed_parquet_without_sidecar_can_be_recovered(tmp_path: Path) -> None:
+    _export_latest(tmp_path)
+    folder = tmp_path / "exports" / "filed" / "md" / "2025-10-01_2026-04-30"
+    folder.mkdir(parents=True)
+    partial = folder / "partial-run.parquet"
+    partial.write_bytes(b"PARTIAL")
+    filed = file_maryland_report(
+        run_id="partial-run",
+        exports_root=tmp_path / "exports",
+        filed_at=STAMP,
+        publish_remote=False,
+    )
+    sidecar = filed.with_suffix(".checksums.json")
+    assert filed.read_bytes() != b"PARTIAL"
+    payload = json.loads(sidecar.read_text(encoding="utf-8"))
+    assert payload["report_sha256"] == sha256_bytes(filed.read_bytes())
+
+
+def test_concurrent_filing_keeps_sidecar_in_sync(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from shiftwise_pipeline import export_marts as export_mod
+
+    _export_latest(tmp_path)
+    original_write = export_mod._write_local
+    first_started = threading.Event()
+    release_first = threading.Event()
+    parquet_writes = {"count": 0}
+
+    def delayed_write(path: Path, data: bytes) -> None:
+        if path.name == "race-ow.parquet":
+            parquet_writes["count"] += 1
+            if parquet_writes["count"] == 1:
+                first_started.set()
+                assert release_first.wait(timeout=10)
+        original_write(path, data)
+
+    monkeypatch.setattr(export_mod, "_write_local", delayed_write)
+    outcomes: dict[str, object] = {}
+
+    def run_filing(label: str) -> None:
+        try:
+            outcomes[label] = file_maryland_report(
+                run_id="race-ow",
+                exports_root=tmp_path / "exports",
+                filed_at=STAMP,
+                publish_remote=False,
+            )
+        except (ExportError, FiledReportExistsError) as exc:
+            outcomes[f"{label}_error"] = exc
+
+    first = threading.Thread(target=run_filing, args=("first",))
+    first.start()
+    assert first_started.wait(timeout=10)
+    _rewrite_latest_report(tmp_path, 99.0)
+    second = threading.Thread(target=run_filing, args=("second",))
+    second.start()
+    time.sleep(0.2)
+    release_first.set()
+    first.join(timeout=10)
+    second.join(timeout=10)
+
+    filed = tmp_path / "exports" / "filed" / "md" / "2025-10-01_2026-04-30" / "race-ow.parquet"
+    sidecar = filed.with_suffix(".checksums.json")
+    assert filed.is_file()
+    assert sidecar.is_file()
+    payload = json.loads(sidecar.read_text(encoding="utf-8"))
+    assert payload["report_sha256"] == sha256_bytes(filed.read_bytes())
+    successes = [key for key in ("first", "second") if key in outcomes]
+    failures = [key for key in ("first_error", "second_error") if key in outcomes]
+    assert len(successes) == 1
+    assert len(failures) == 1
+    assert isinstance(outcomes[failures[0]], FiledReportExistsError)
+
+
+def test_file_report_cli_exits_cleanly_after_success(tmp_path: Path) -> None:
+    _export_latest(tmp_path)
+    repo_root = Path(__file__).resolve().parents[1]
+    env = os.environ.copy()
+    env["PYTHONPATH"] = os.pathsep.join(
+        [
+            str(repo_root),
+            str(repo_root / "simulator"),
+            str(repo_root / "pipeline"),
+            str(repo_root / "app"),
+        ]
+    )
+    env["SHIFTWISE_EXPORTS_ROOT"] = str(tmp_path / "exports")
+    for index in range(8):
+        result = subprocess.run(
+            [
+                sys.executable,
+                "-m",
+                "shiftwise_pipeline",
+                "file-report",
+                "--run-id",
+                f"abort-burst-{index}",
+            ],
+            cwd=repo_root,
+            env=env,
+            check=False,
+            capture_output=True,
+            text=True,
+        )
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert "terminate called" not in result.stderr
+        assert "file_report" in result.stdout
