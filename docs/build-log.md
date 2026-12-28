@@ -170,3 +170,16 @@ belong in `docs/adr/`.
   data, and busts the Parquet cache when `export_manifest.json` changes.
 - Sample Parquet moved to `exports/sample/` so a local export cannot overwrite
   the Community Cloud fixture.
+
+## 2026-12-28 — Phase 4c second review fixes
+
+- README and deploy docs now run `make extract` after `make simulate`. The
+  README command test parses that block and runs the documented `make` steps.
+- If BLS is unreachable, `make extract` still finishes the operational pull
+  and warns. BLS freshness only warns when the extract never landed.
+- `make export` stores filed-input checksums in `export_manifest.json`.
+  `make file-report` copies those checksums and does not open the warehouse.
+- Re-filing reuses an existing checksums file when the content matches aside
+  from `filed_at`, and refuses a checksums file whose `report_sha256` does
+  not match the report.
+- Publishing `landing_v1` skips files whose checksum already landed.

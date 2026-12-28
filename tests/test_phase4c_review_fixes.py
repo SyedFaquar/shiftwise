@@ -24,6 +24,17 @@ SMALL_CONFIG = REPO_ROOT / "tests" / "fixtures" / "employers_small.yaml"
 SIMULATION_CONFIG = REPO_ROOT / "simulator" / "config" / "simulation.yaml"
 
 
+def _json_payload(text: str) -> dict:
+    start = text.find("\n{")
+    if start == -1:
+        start = text.find("{")
+    else:
+        start += 1
+    end = text.rfind("}")
+    assert start != -1 and end != -1, text
+    return json.loads(text[start : end + 1])
+
+
 def _pipeline(args: list[str], env: dict[str, str]) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
         ["uv", "run", "python", "-m", "shiftwise_pipeline", *args],
@@ -39,6 +50,24 @@ def test_publish_landing_rejects_unknown_source(tmp_path: Path) -> None:
     storage = LocalStorage(tmp_path / "storage")
     with pytest.raises(ValueError, match="source_folder"):
         publish_simulated_landing(storage, tmp_path / "sim", source_folder="landing_dirty")
+
+
+def _readme_make_commands() -> list[str]:
+    text = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
+    block = text.split("```bash", 1)[1].split("```", 1)[0]
+    commands = []
+    for line in block.splitlines():
+        stripped = line.strip()
+        if stripped.startswith("make "):
+            commands.append(stripped)
+    return commands
+
+
+def test_readme_quickstart_includes_extract_before_landing() -> None:
+    commands = _readme_make_commands()
+    assert "make extract" in commands
+    assert commands.index("make simulate") < commands.index("make extract")
+    assert commands.index("make extract") < commands.index("make publish-landing SOURCE=landing_v1")
 
 
 def test_readme_landing_commands_detect_all_settlement_defects(
@@ -72,36 +101,130 @@ def test_readme_landing_commands_detect_all_settlement_defects(
     env["SHIFTWISE_EXPORTS_ROOT"] = str(tmp_path / "exports")
     env["SHIFTWISE_DEFECTS_MANIFEST"] = str(sim.output_dir / "extract" / "defects_manifest.jsonl")
 
-    extract = _pipeline(["extract-supabase"], env)
+    documented = _readme_make_commands()
+    assert "make extract" in documented
+    extract = subprocess.run(
+        ["make", "extract"],
+        cwd=REPO_ROOT,
+        env=env,
+        check=False,
+        capture_output=True,
+        text=True,
+    )
     assert extract.returncode == 0, extract.stdout + extract.stderr
-    v1 = _pipeline(["publish-landing", "--source", "landing_v1"], env)
+    v1 = subprocess.run(
+        ["make", "publish-landing", "SOURCE=landing_v1"],
+        cwd=REPO_ROOT,
+        env=env,
+        check=False,
+        capture_output=True,
+        text=True,
+    )
     assert v1.returncode == 0, v1.stdout + v1.stderr
-    land_v1 = _pipeline(["land"], env)
+    land_v1 = subprocess.run(
+        ["make", "land"], cwd=REPO_ROOT, env=env, check=False, capture_output=True, text=True
+    )
     assert land_v1.returncode == 0, land_v1.stdout + land_v1.stderr
-    clean = _pipeline(["publish-landing", "--source", "landing_clean"], env)
+    clean = subprocess.run(
+        ["make", "publish-landing", "SOURCE=landing_clean"],
+        cwd=REPO_ROOT,
+        env=env,
+        check=False,
+        capture_output=True,
+        text=True,
+    )
     assert clean.returncode == 0, clean.stdout + clean.stderr
-    land_clean = _pipeline(["land"], env)
+    land_clean = subprocess.run(
+        ["make", "land"], cwd=REPO_ROOT, env=env, check=False, capture_output=True, text=True
+    )
     assert land_clean.returncode == 0, land_clean.stdout + land_clean.stderr
-    load = _pipeline(["load"], env)
+    load = subprocess.run(
+        ["make", "load"], cwd=REPO_ROOT, env=env, check=False, capture_output=True, text=True
+    )
     assert load.returncode == 0, load.stdout + load.stderr
 
     deps = _run_dbt(["deps"], config.duckdb_path)
     assert deps.returncode == 0, deps.stdout + deps.stderr
-    build = _run_dbt(["build"], config.duckdb_path)
+    build = subprocess.run(
+        ["make", "build"], cwd=REPO_ROOT, env=env, check=False, capture_output=True, text=True
+    )
     assert build.returncode == 0, build.stdout + build.stderr
 
-    export = _pipeline(["export"], env)
+    export = subprocess.run(
+        ["make", "export"], cwd=REPO_ROOT, env=env, check=False, capture_output=True, text=True
+    )
     assert export.returncode == 0, export.stdout + export.stderr
-    exported = json.loads(export.stdout)
+    exported = _json_payload(export.stdout)
     assert exported["export"]["detection_rate"] == 1.0
     assert not (tmp_path / "exports" / "filed").exists()
 
-    missing_id = _pipeline(["file-report"], env)
+    missing_id = subprocess.run(
+        ["make", "file-report"],
+        cwd=REPO_ROOT,
+        env=env,
+        check=False,
+        capture_output=True,
+        text=True,
+    )
     assert missing_id.returncode != 0
-    filed = _pipeline(["file-report", "--run-id", "review-fix-1"], env)
+    filed = subprocess.run(
+        ["make", "file-report", "RUN_ID=review-fix-1"],
+        cwd=REPO_ROOT,
+        env=env,
+        check=False,
+        capture_output=True,
+        text=True,
+    )
     assert filed.returncode == 0, filed.stdout + filed.stderr
-    filed_again = _pipeline(["file-report", "--run-id", "review-fix-1"], env)
+    filed_again = subprocess.run(
+        ["make", "file-report", "RUN_ID=review-fix-1"],
+        cwd=REPO_ROOT,
+        env=env,
+        check=False,
+        capture_output=True,
+        text=True,
+    )
     assert filed_again.returncode == 0, filed_again.stdout + filed_again.stderr
+
+    versions_before = duckdb.connect(str(config.duckdb_path), read_only=True)
+    settlement_versions = versions_before.execute(
+        "select count(distinct _file_version) from raw.settlement_files"
+    ).fetchone()
+    versions_before.close()
+    repeat_v1 = subprocess.run(
+        ["make", "publish-landing", "SOURCE=landing_v1"],
+        cwd=REPO_ROOT,
+        env=env,
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    assert repeat_v1.returncode == 0, repeat_v1.stdout + repeat_v1.stderr
+    repeat_payload = _json_payload(repeat_v1.stdout + repeat_v1.stderr)
+    assert repeat_payload["publish_landing"]["skipped"] >= 1
+    subprocess.run(
+        ["make", "land"], cwd=REPO_ROOT, env=env, check=False, capture_output=True, text=True
+    )
+    subprocess.run(
+        ["make", "publish-landing", "SOURCE=landing_clean"],
+        cwd=REPO_ROOT,
+        env=env,
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    subprocess.run(
+        ["make", "land"], cwd=REPO_ROOT, env=env, check=False, capture_output=True, text=True
+    )
+    subprocess.run(
+        ["make", "load"], cwd=REPO_ROOT, env=env, check=False, capture_output=True, text=True
+    )
+    versions_after = duckdb.connect(str(config.duckdb_path), read_only=True)
+    settlement_versions_after = versions_after.execute(
+        "select count(distinct _file_version) from raw.settlement_files"
+    ).fetchone()
+    versions_after.close()
+    assert settlement_versions_after == settlement_versions
 
     connection = duckdb.connect(str(config.duckdb_path), read_only=True)
     breaks = {
@@ -113,3 +236,26 @@ def test_readme_landing_commands_detect_all_settlement_defects(
     connection.close()
     detected = [row for row in manifest if (row["record_key"], row["file_version"]) in breaks]
     assert len(detected) == 6
+
+
+def test_extract_continues_when_bls_is_unreachable(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from shiftwise_pipeline import __main__ as pipeline_main
+
+    config = _config(tmp_path, monkeypatch)
+    storage = LocalStorage(config.storage_root)
+    monkeypatch.setattr(pipeline_main, "get_storage", lambda: storage)
+    monkeypatch.setattr(
+        pipeline_main,
+        "extract_supabase",
+        lambda storage: {"employers": {"row_count": 0}},
+    )
+    monkeypatch.setattr(
+        pipeline_main,
+        "extract_bls",
+        lambda storage: (_ for _ in ()).throw(RuntimeError("BLS request failed: blocked")),
+    )
+    monkeypatch.setattr(pipeline_main, "record_extract_heartbeat", lambda *args, **kwargs: None)
+    monkeypatch.setattr(pipeline_main.sys, "argv", ["shiftwise_pipeline", "extract"])
+    pipeline_main.main()

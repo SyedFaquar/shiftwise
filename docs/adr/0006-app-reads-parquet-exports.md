@@ -21,7 +21,8 @@ only those files with `st.cache_data`.
 - Current marts and reports land in `exports/latest/`.
 - Filing is a separate `make file-report RUN_ID=...` step. Each filed Maryland
   report is written to `exports/filed/<state>/<period>/<run_id>.parquet` with
-  input checksums. A retry may upload a missing remote copy when the checksum
+  input checksums copied from `export_manifest.json`. Filing does not open the
+  warehouse. A retry may upload a missing remote copy when the checksum
   matches; a different checksum is refused.
 - An empty report or a failed tie-out is not filed.
 - Community Cloud uses committed sample Parquet in `exports/sample/` and

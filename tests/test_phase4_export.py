@@ -253,7 +253,6 @@ def test_file_report_writes_once_and_refuses_a_different_checksum(tmp_path: Path
     _export_latest(tmp_path)
     filed = file_maryland_report(
         run_id="run-001",
-        reader=_warehouse(),
         exports_root=tmp_path / "exports",
         filed_at=STAMP,
         publish_remote=False,
@@ -264,12 +263,17 @@ def test_file_report_writes_once_and_refuses_a_different_checksum(tmp_path: Path
     payload = json.loads(checksums.read_text(encoding="utf-8"))
     assert payload["run_id"] == "run-001"
     assert payload["input_checksums"]["rpt_md_ewa_annual"]
+    assert payload["input_checksums"]["stg_workers"]
+    assert payload["input_checksums"]["int_ewa__ledger"]
+    manifest = json.loads(
+        (tmp_path / "exports" / "latest" / "export_manifest.json").read_text(encoding="utf-8")
+    )
+    assert manifest["input_checksums"] == payload["input_checksums"]
     original = filed.read_bytes()
     filed.write_bytes(original + b"changed")
     with pytest.raises(FiledReportExistsError, match="different checksum"):
         file_maryland_report(
             run_id="run-001",
-            reader=_warehouse(),
             exports_root=tmp_path / "exports",
             filed_at=STAMP,
             publish_remote=False,
@@ -296,7 +300,6 @@ def test_file_report_refuses_empty_or_failed_tieout(tmp_path: Path) -> None:
     with pytest.raises(ExportError, match="empty or its tie-out did not pass"):
         file_maryland_report(
             run_id="empty-run",
-            reader=_warehouse(empty=True),
             exports_root=tmp_path / "exports",
             publish_remote=False,
         )
@@ -314,7 +317,6 @@ def test_file_report_refuses_empty_or_failed_tieout(tmp_path: Path) -> None:
     with pytest.raises(ExportError, match="empty or its tie-out did not pass"):
         file_maryland_report(
             run_id="failed-tieout",
-            reader=failed,
             exports_root=tmp_path / "exports",
             publish_remote=False,
         )
@@ -326,7 +328,6 @@ def test_retry_uploads_missing_remote_copy_when_checksum_matches(tmp_path: Path)
     storage = LocalStorage(tmp_path / "r2")
     filed = file_maryland_report(
         run_id="run-001",
-        reader=_warehouse(),
         exports_root=tmp_path / "exports",
         filed_at=STAMP,
         storage=storage,
@@ -336,7 +337,6 @@ def test_retry_uploads_missing_remote_copy_when_checksum_matches(tmp_path: Path)
     storage.delete(remote_key)
     retried = file_maryland_report(
         run_id="run-001",
-        reader=_warehouse(),
         exports_root=tmp_path / "exports",
         filed_at=STAMP,
         storage=storage,
@@ -461,7 +461,6 @@ def test_remote_filed_report_is_not_overwritten(tmp_path: Path) -> None:
     with pytest.raises(FiledReportExistsError):
         file_maryland_report(
             run_id="run-001",
-            reader=_warehouse(),
             exports_root=tmp_path / "exports",
             filed_at=STAMP,
             storage=storage,
@@ -470,6 +469,75 @@ def test_remote_filed_report_is_not_overwritten(tmp_path: Path) -> None:
     assert (
         storage.read_bytes("exports/filed/md/2025-10-01_2026-04-30/run-001.parquet") == b"existing"
     )
+
+
+def test_file_report_uses_manifest_checksums_not_later_warehouse_changes(tmp_path: Path) -> None:
+    warehouse = _warehouse()
+    _export_latest(tmp_path, reader=warehouse)
+    manifest = json.loads(
+        (tmp_path / "exports" / "latest" / "export_manifest.json").read_text(encoding="utf-8")
+    )
+    original_ledger = manifest["input_checksums"]["int_ewa__ledger"]
+    warehouse.tables[("intermediate", "int_ewa__ledger")] = _table(
+        {"transfer_id": ["xfr_changed_after_export"]}
+    )
+    filed = file_maryland_report(
+        run_id="run-001",
+        exports_root=tmp_path / "exports",
+        filed_at=STAMP,
+        publish_remote=False,
+    )
+    payload = json.loads(filed.with_suffix(".checksums.json").read_text(encoding="utf-8"))
+    assert payload["input_checksums"]["int_ewa__ledger"] == original_ledger
+
+
+def test_remote_checksums_reuse_ignores_filed_at(tmp_path: Path) -> None:
+    _export_latest(tmp_path)
+    storage = LocalStorage(tmp_path / "r2")
+    filed = file_maryland_report(
+        run_id="run-001",
+        exports_root=tmp_path / "exports",
+        filed_at=STAMP,
+        storage=storage,
+        publish_remote=True,
+    )
+    checksum_key = "exports/filed/md/2025-10-01_2026-04-30/run-001.checksums.json"
+    remote_checksums = storage.read_bytes(checksum_key)
+    report_bytes = filed.read_bytes()
+    filed.unlink()
+    filed.with_suffix(".checksums.json").unlink()
+    later = datetime(2026, 1, 1, 0, 0, tzinfo=UTC)
+    retried = file_maryland_report(
+        run_id="run-001",
+        exports_root=tmp_path / "exports",
+        filed_at=later,
+        storage=storage,
+        publish_remote=True,
+    )
+    assert retried.read_bytes() == report_bytes
+    assert storage.read_bytes(checksum_key) == remote_checksums
+    assert retried.with_suffix(".checksums.json").read_bytes() == remote_checksums
+
+
+def test_stale_checksums_file_must_match_report_sha(tmp_path: Path) -> None:
+    _export_latest(tmp_path)
+    filed = file_maryland_report(
+        run_id="run-001",
+        exports_root=tmp_path / "exports",
+        filed_at=STAMP,
+        publish_remote=False,
+    )
+    checksum_path = filed.with_suffix(".checksums.json")
+    payload = json.loads(checksum_path.read_text(encoding="utf-8"))
+    payload["report_sha256"] = "0" * 64
+    checksum_path.write_text(json.dumps(payload), encoding="utf-8")
+    with pytest.raises(FiledReportExistsError, match="different report checksum"):
+        file_maryland_report(
+            run_id="run-001",
+            exports_root=tmp_path / "exports",
+            filed_at=STAMP,
+            publish_remote=False,
+        )
 
 
 def test_detection_ignores_non_settlement_defects() -> None:

@@ -23,6 +23,14 @@
     "tieout_passed": true,
     "tieout_rows": 13
   },
+  "input_checksums": {
+    "fct_ewa_transfers": "cb6e03be567edc8425d5f2876977f61d331ab077664726fcc71930f7972b12d2",
+    "int_ewa__ledger": "e16fa857996d10f62a29be5d49c8b0779f14ff9faa4b4061f36c3adf01b56636",
+    "mart_reconciliation_breaks": "318738a3cd792791c605bd89c7ca23f48f115904eb7c3b4c713ad94edee37771",
+    "rpt_md_ewa_annual": "fab9bbcb6be2611b9c0f9ef66c43da6a602161e13f6928a269f67c1a905377d2",
+    "rpt_md_tieout": "4f06ad783a41d5aa9c9b142e0514a597d9691c9bb5c4aa7b90a87773caa89340",
+    "stg_workers": "b482385b727113321a00a9084e2f1dddb0d3a2f629b5aed4112b75109800d169"
+  },
   "run_id": "sample-fixture-20251018",
   "tables": {
     "app_health": {

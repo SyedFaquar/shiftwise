@@ -82,6 +82,7 @@ def main() -> None:
                 run_id=args.run_id,
                 config=config,
                 storage=storage if config.use_r2 else None,
+                publish_remote=config.use_r2,
             )
             print(
                 json.dumps(
@@ -96,9 +97,27 @@ def main() -> None:
             print(json.dumps({"supabase": supabase_results}, indent=2, default=str))
             record_extract_heartbeat(storage, "supabase")
         if args.command in {"extract", "extract-bls"}:
-            bls_result = extract_bls(storage=storage)
-            print(json.dumps({"bls": bls_result}, indent=2, default=str))
-            record_extract_heartbeat(storage, "bls")
+            try:
+                bls_result = extract_bls(storage=storage)
+            except Exception as exc:
+                if args.command == "extract-bls":
+                    raise
+                print(
+                    json.dumps(
+                        {
+                            "bls": {
+                                "status": "skipped",
+                                "reason": "BLS fetch unreachable",
+                                "detail": redact_exception(exc),
+                            }
+                        },
+                        indent=2,
+                    ),
+                    file=sys.stderr,
+                )
+            else:
+                print(json.dumps({"bls": bls_result}, indent=2, default=str))
+                record_extract_heartbeat(storage, "bls")
         if args.command == "publish-landing":
             published = publish_simulated_landing(storage=storage, source_folder=args.source)
             print(

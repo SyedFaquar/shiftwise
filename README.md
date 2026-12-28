@@ -52,6 +52,7 @@ make setup
 make lint
 make test
 make simulate
+make extract
 make publish-landing SOURCE=landing_v1
 make land
 make publish-landing SOURCE=landing_clean
@@ -68,9 +69,12 @@ make app
 `simulator/output/landing_v1/`, and clean settlement and payroll-deduction
 files under `simulator/output/landing_clean/`. Land the v1 files first, then
 the clean files: both sets use the same file names, so each publish needs its
-own `make land`. `make extract`
-pulls operational tables and BLS JOLTS quits into local storage or Cloudflare
-R2. `make land` validates files in `landing/` against a strict column allowlist
+own `make land`. `make extract` pulls operational tables and BLS JOLTS quits
+into local storage or Cloudflare R2. If the BLS site is unreachable,
+`make extract` still finishes the operational pull and prints a warning; the
+Phase 4 money models and Maryland report do not need BLS. Re-running the
+quickstart skips `landing_v1` files that already landed, so settlement versions
+do not pile up. `make land` validates files in `landing/` against a strict column allowlist
 and writes accepted objects to `raw/`. Parseable contract failures can copy to `quarantine/`. PII,
 unparseable, unknown-folder, and extra-column rejections keep only metadata
 `reason.json`. `make load` copies new `raw/` objects into DuckDB by default,

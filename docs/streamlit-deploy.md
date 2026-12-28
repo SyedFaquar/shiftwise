@@ -44,6 +44,7 @@ A full local rebuild is:
 
 ```bash
 make simulate
+make extract
 make publish-landing SOURCE=landing_v1
 make land
 make publish-landing SOURCE=landing_clean
