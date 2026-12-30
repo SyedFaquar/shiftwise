@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 import json
+import os
+import socket
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any
 
 import httpx
@@ -30,6 +33,40 @@ JOLTS_QUITS_SERIES = {
     "restaurants": "JTS720000000000000QUR",
     "auto_services": "JTS810000000000000QUR",
 }
+
+
+def is_bls_unreachable(exc: BaseException) -> bool:
+    seen: set[int] = set()
+    current: BaseException | None = exc
+    while current is not None and id(current) not in seen:
+        seen.add(id(current))
+        if isinstance(
+            current,
+            (
+                httpx.TransportError,
+                ConnectionError,
+                TimeoutError,
+                socket.gaierror,
+            ),
+        ):
+            return True
+        if isinstance(current, httpx.HTTPStatusError) and current.response.status_code >= 500:
+            return True
+        current = current.__cause__ or current.__context__
+    return False
+
+
+def load_bls_fixture(path: str | None = None) -> dict[str, Any] | None:
+    fixture = (path if path is not None else os.environ.get("SHIFTWISE_BLS_FIXTURE", "")).strip()
+    if not fixture:
+        return None
+    fixture_path = Path(fixture)
+    if not fixture_path.is_file():
+        raise RuntimeError(f"BLS fixture is missing: {fixture_path}")
+    payload = json.loads(fixture_path.read_text(encoding="utf-8"))
+    if not isinstance(payload, dict):
+        raise RuntimeError("BLS fixture is not a JSON object")
+    return payload
 
 
 def _parse_rate(value: object) -> float | None:
@@ -62,7 +99,9 @@ def fetch_bls_payload(
         response.raise_for_status()
         payload = response.json()
     except Exception as exc:
-        raise RuntimeError(f"BLS request failed: {redact_exception(exc, [api_key])}") from None
+        if is_bls_unreachable(exc):
+            raise RuntimeError(f"BLS request failed: {redact_exception(exc, [api_key])}") from exc
+        raise
     finally:
         if owns_client:
             http.close()
@@ -208,7 +247,12 @@ def extract_bls(
     key = api_key if api_key is not None else config.bls_api_key
     resolved_start = start_year if start_year is not None else config.bls_start_year
     resolved_end = end_year if end_year is not None else (config.bls_end_year or stamp.year)
-    payload = fetch_bls_payload(resolved_start, resolved_end, api_key=key, client=client)
+    payload = load_bls_fixture()
+    if payload is None:
+        payload = fetch_bls_payload(resolved_start, resolved_end, api_key=key, client=client)
+    elif payload.get("status") != "REQUEST_SUCCEEDED":
+        status = payload.get("status") or "invalid_payload"
+        raise RuntimeError(f"BLS request failed: {status}")
     normalized = normalize_jolts(payload, stamp)
     encoded = json.dumps(normalized, indent=2, sort_keys=True).encode("utf-8") + b"\n"
     content_hash = _content_hash(normalized["rows"])

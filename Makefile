@@ -1,9 +1,9 @@
-.PHONY: setup lint test simulate extract publish-landing land load build export app
+.PHONY: setup lint test simulate extract publish-landing land load build export file-report app
 
 UV ?= uv
 SQL_FILES := $(shell find . \( -path './.venv' -o -path './.git' -o -path './transform' -o -path './transform/target' -o -path './transform/dbt_packages' \) -prune -o -name '*.sql' -print)
 DBT_SQL_FILES := $(shell find transform/models transform/macros -name '*.sql' 2>/dev/null)
-PYTHONPATH_VALUE := simulator:pipeline:.
+PYTHONPATH_VALUE := simulator:pipeline:.:app
 SHIFTWISE_DUCKDB_PATH ?= $(abspath transform/dev.duckdb)
 export SHIFTWISE_DUCKDB_PATH
 
@@ -34,7 +34,7 @@ extract:
 	PYTHONPATH=$(PYTHONPATH_VALUE) $(UV) run python -m shiftwise_pipeline extract
 
 publish-landing:
-	PYTHONPATH=$(PYTHONPATH_VALUE) $(UV) run python -m shiftwise_pipeline publish-landing
+	PYTHONPATH=$(PYTHONPATH_VALUE) $(UV) run python -m shiftwise_pipeline publish-landing --source $${SOURCE:-landing_clean}
 
 land:
 	PYTHONPATH=$(PYTHONPATH_VALUE) $(UV) run python -m shiftwise_pipeline land
@@ -48,7 +48,10 @@ build:
 	cd transform && DBT_PROFILES_DIR=. $(UV) run dbt source freshness --project-dir . --profiles-dir . --target $${DBT_TARGET:-dev}
 
 export:
-	@echo "Phase 8 implements export: mart extracts and regulatory report files."
+	PYTHONPATH=$(PYTHONPATH_VALUE) $(UV) run python -m shiftwise_pipeline export
+
+file-report:
+	PYTHONPATH=$(PYTHONPATH_VALUE) $(UV) run python -m shiftwise_pipeline file-report --run-id $${RUN_ID:?RUN_ID is required}
 
 app:
-	@echo "Phase 7 implements app: Streamlit analytics application."
+	PYTHONPATH=$(PYTHONPATH_VALUE) $(UV) run streamlit run app/streamlit_app.py

@@ -140,3 +140,76 @@ belong in `docs/adr/`.
 - Fifth review pass: transfers with no payroll run wait `unassigned_grace_days`
   (35) before a `missing_pay_period` break, and reversed transfers no longer
   pull that grace window earlier.
+
+## 2026-12-28 — Phase 4c: Exports and Streamlit v1
+
+- Added `export_marts.py` to write marts and reports to `exports/latest/` and
+  to file the Maryland report once under
+  `exports/filed/<state>/<period>/<run_id>.parquet` with input checksums.
+- A re-run with the same `run_id` refuses to overwrite a filed report.
+- Streamlit v1 reads only Parquet: Overview health strip, Reconciliation
+  drill-down, and the Maryland report with tie-out.
+- Measured settlement-defect detection on the small seeded fixture: **6 / 6
+  (100%)**. Maryland tie-out: **13 / 13** checks passed.
+- Committed sample Parquet and `app/requirements.txt` so the owner can deploy
+  on Streamlit Community Cloud. The live URL stays a README placeholder until
+  that manual deploy.
+- Accepted ADR 0006: the app reads exports, not the warehouse.
+
+## 2026-12-28 — Phase 4c review fixes
+
+- `make publish-landing SOURCE=landing_v1` then `make land`, followed by the
+  clean files, is now the documented path. The README flow detects 6 / 6
+  settlement defects.
+- `make export` only refreshes `exports/latest/`. Filing is
+  `make file-report RUN_ID=...`, and an empty report or failed tie-out is
+  refused.
+- A filing retry uploads a missing remote copy when the checksum matches.
+- The app counts distinct break transfers, uses the latest file version for
+  dollars, treats old data-through dates as stale, labels committed sample
+  data, and busts the Parquet cache when `export_manifest.json` changes.
+- Sample Parquet moved to `exports/sample/` so a local export cannot overwrite
+  the Community Cloud fixture.
+
+## 2026-12-28 — Phase 4c second review fixes
+
+- README and deploy docs now run `make extract` after `make simulate`. The
+  README command test parses that block and runs the documented `make` steps.
+- If BLS is unreachable, `make extract` still finishes the operational pull
+  and warns. BLS freshness only warns when the extract never landed.
+- `make export` stores filed-input checksums in `export_manifest.json`.
+  `make file-report` copies those checksums and does not open the warehouse.
+- Re-filing reuses an existing checksums file when the content matches aside
+  from `filed_at`, and refuses a checksums file whose `report_sha256` does
+  not match the report.
+- Publishing `landing_v1` skips files whose checksum already landed.
+
+## 2026-12-28 — Phase 4c third review fixes
+
+- Filing refuses an export whose manifest checksum does not match the report
+  file. `make export` writes a staging directory and swaps it into
+  `exports/latest/` so the manifest and files stay together.
+- `make extract` skips BLS only for connection, DNS, timeout, and HTTP 5xx
+  failures. Other BLS errors still fail the command.
+- Filing locks each run id, writes Parquet and checksums atomically, and
+  recovers a partial local file when no sidecar exists. Tie-out refusal uses
+  `rpt_md_tieout` rows, not the health flag.
+- The app handles unreadable Parquet, includes Parquet mtimes in the cache
+  token, and matches stale and reconciliation copy to the actual rules.
+- `make file-report` reads Parquet on the calling thread and collects garbage
+  before exit so Arrow scanner workers cannot abort the process after a
+  successful filing.
+- Export publish uses a per-run staging directory, an export lock, and an
+  atomic directory exchange so `exports/latest/` stays readable. A missing
+  `latest/` is restored from `.latest-previous` when that copy exists.
+- Filing checks every manifest-listed Parquet file and checksum. Corrupt
+  checksums JSON and invalid report periods raise handled export errors.
+- `make extract` treats BLS `REQUEST_NOT_PROCESSED` as an API failure.
+- The README landing test stubs BLS with `SHIFTWISE_BLS_FIXTURE` so `make test`
+  does not depend on the live BLS API. Production extract still fail-closes on
+  `REQUEST_NOT_PROCESSED`.
+- `make extract` skips BLS for any `httpx.TransportError`, including proxy
+  blocks and dropped connections. HTTP 401, `REQUEST_NOT_PROCESSED`, and
+  parser bugs still fail the command.
+- Export and filing locks import `fcntl` lazily and fall back to `msvcrt` on
+  Windows so other pipeline commands can start.

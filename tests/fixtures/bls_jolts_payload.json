@@ -1,0 +1,22 @@
+{
+  "status": "REQUEST_SUCCEEDED",
+  "Results": {
+    "series": [
+      {
+        "seriesID": "JTS440000000000000QUR",
+        "data": [
+          {"year": "2024", "period": "M01", "value": "2.7"},
+          {"year": "2024", "period": "M13", "value": "2.6"}
+        ]
+      },
+      {
+        "seriesID": "JTS720000000000000QUR",
+        "data": [{"year": "2024", "period": "M01", "value": "4.1"}]
+      },
+      {
+        "seriesID": "JTS810000000000000QUR",
+        "data": [{"year": "2024", "period": "M01", "value": "2.5"}]
+      }
+    ]
+  }
+}

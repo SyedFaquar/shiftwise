@@ -6,9 +6,13 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 import httpx
+import pytest
 
-from shiftwise_pipeline.extract_bls import BLS_OBJECT_KEY, extract_bls
+from shiftwise_pipeline.extract_bls import BLS_OBJECT_KEY, extract_bls, load_bls_fixture
 from shiftwise_pipeline.storage import LocalStorage
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+BLS_FIXTURE = REPO_ROOT / "tests" / "fixtures" / "bls_jolts_payload.json"
 
 BLS_PAYLOAD = {
     "status": "REQUEST_SUCCEEDED",
@@ -96,3 +100,25 @@ def test_bls_retries_transient_http_errors(tmp_path: Path) -> None:
     )
     assert result["wrote_file"] is True
     assert client._shiftwise_calls["calls"] == 3  # type: ignore[attr-defined]
+
+
+def test_bls_fixture_extract_does_not_need_live_http(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    storage = LocalStorage(tmp_path)
+    monkeypatch.setenv("SHIFTWISE_BLS_FIXTURE", str(BLS_FIXTURE))
+    payload = load_bls_fixture()
+    assert payload is not None
+    assert payload["status"] == "REQUEST_SUCCEEDED"
+
+    def fail_live_fetch(*_args, **_kwargs):
+        raise AssertionError("live BLS fetch should not run when a fixture is set")
+
+    monkeypatch.setattr("shiftwise_pipeline.extract_bls.fetch_bls_payload", fail_live_fetch)
+    result = extract_bls(
+        storage=storage,
+        extracted_at=datetime(2026, 12, 25, tzinfo=UTC),
+        api_key="",
+    )
+    assert result["wrote_file"] is True
+    assert storage.exists(BLS_OBJECT_KEY)
