@@ -1,0 +1,64 @@
+version: 2
+
+models:
+  - name: fct_product_usage_daily
+    description: "One row = one worker x product x day"
+    config:
+      contract:
+        enforced: true
+    columns:
+      - name: worker_id
+        description: Hashed worker identifier.
+        data_type: varchar
+        tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_worker')
+                field: worker_id
+      - name: employer_id
+        description: Employer identifier.
+        data_type: varchar
+        tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_employer')
+                field: employer_id
+      - name: product_id
+        description: Product used on the day.
+        data_type: varchar
+        tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ["ewa"]
+      - name: usage_date
+        description: Calendar day of product use.
+        data_type: date
+        tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_date')
+                field: date_day
+      - name: event_count
+        description: Count of product events on the day.
+        data_type: "{{ 'bigint' if target.type == 'duckdb' else 'integer' }}"
+        tests:
+          - not_null
+      - name: amount_usd
+        description: Settled product amount on the day.
+        data_type: "{{ 'decimal(38,6)' if target.type == 'duckdb' else 'number(28,6)' }}"
+        tests:
+          - not_null
+      - name: updated_at
+        description: Latest source update timestamp for the day's events.
+        data_type: timestamp
+    tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns:
+              - worker_id
+              - product_id
+              - usage_date

@@ -5,10 +5,12 @@ models:
     description: "One row = one shift"
     columns:
       - name: shift_id
+        description: Shift identifier.
         tests:
           - not_null
           - unique
       - name: worker_id
+        description: Hashed worker identifier.
         tests:
           - not_null
           - relationships:
@@ -16,6 +18,7 @@ models:
                 to: ref('stg_workers')
                 field: worker_id
       - name: employer_id
+        description: Employer identifier.
         tests:
           - not_null
           - relationships:
@@ -23,11 +26,31 @@ models:
                 to: ref('stg_employers')
                 field: employer_id
       - name: shift_date
+        description: Calendar date of the shift.
         tests:
           - not_null
       - name: loaded_at
+        description: Warehouse load timestamp.
         tests:
           - not_null
+      - name: hours_worked
+        description: Hours worked on the shift.
+      - name: hourly_wage_usd
+        description: Hourly pay rate in USD.
+      - name: gross_pay_usd
+        description: Gross pay in USD.
+      - name: updated_at
+        description: Source update timestamp.
+      - name: batch_id
+        description: Extract batch identifier.
+      - name: extracted_at
+        description: Extract timestamp.
+      - name: file_name
+        description: Source file path.
+      - name: file_version
+        description: Source file version.
+      - name: file_checksum
+        description: Source file checksum.
     tests:
       - dbt_utils.unique_combination_of_columns:
           arguments:

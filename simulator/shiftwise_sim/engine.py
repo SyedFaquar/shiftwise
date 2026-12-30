@@ -33,6 +33,10 @@ OPERATIONAL_TABLES = (
 )
 
 
+HR_ROLES = ("associate", "lead", "supervisor")
+HR_LOCATIONS = ("site_1", "site_2", "site_3")
+
+
 @dataclass
 class WorkerSpell:
     worker_id: str
@@ -43,6 +47,10 @@ class WorkerSpell:
     state: str
     engagement_score: float
     sequence: int
+    role: str = "associate"
+    location: str = "site_1"
+    employment_status: str = "active"
+    enrolled_date: date | None = None
 
 
 @dataclass(frozen=True)
@@ -96,6 +104,10 @@ def _new_worker(
         state=employer.state,
         engagement_score=round(rng.random(), 4),
         sequence=sequence,
+        role="associate",
+        location=HR_LOCATIONS[(sequence - 1) % len(HR_LOCATIONS)],
+        employment_status="active",
+        enrolled_date=hired_date,
     )
 
 
@@ -139,17 +151,18 @@ def _worker_row(worker: WorkerSpell, updated_at: str) -> dict[str, Any]:
 
 def generate_operational_tables(
     config: SimulationConfig,
-) -> tuple[dict[str, list[dict[str, Any]]], list[dict[str, Any]]]:
+) -> tuple[dict[str, list[dict[str, Any]]], list[dict[str, Any]], list[dict[str, Any]]]:
     rng = random.Random(config.seed)
     clock = WriteClock(config.seed)
     tables: dict[str, list[dict[str, Any]]] = {name: [] for name in OPERATIONAL_TABLES}
     truth: list[dict[str, Any]] = []
+    hr_extracts: list[dict[str, Any]] = []
 
     for employer in sorted(config.employers, key=lambda item: item.employer_id):
         tables["employers"].append(_employer_row(employer, clock.stamp()))
-        _simulate_employer(rng, config, employer, tables, truth, clock)
+        _simulate_employer(rng, config, employer, tables, truth, clock, hr_extracts)
 
-    return tables, truth
+    return tables, truth, hr_extracts
 
 
 def _simulate_employer(
@@ -159,6 +172,7 @@ def _simulate_employer(
     tables: dict[str, list[dict[str, Any]]],
     truth: list[dict[str, Any]],
     clock: WriteClock,
+    hr_extracts: list[dict[str, Any]],
 ) -> None:
     start = max(config.history_start, employer.go_live_date)
     if start > config.history_end:
@@ -186,7 +200,16 @@ def _simulate_employer(
     work_probs = INDUSTRY_WORK_PROBABILITY[employer.industry]
     quit_rate = INDUSTRY_MONTHLY_QUIT_RATE[employer.industry]
 
+    missing_worker_id: str | None = None
+    missing_extract_date: date | None = None
+    planted = False
+
     for day in _daterange(start, config.history_end):
+        if not planted and day >= start + timedelta(days=21):
+            missing_worker_id, missing_extract_date = _plant_hr_changes(
+                employer, workers, tables, day, clock
+            )
+            planted = True
         active = [worker for worker in workers if worker.terminated_date is None]
         for worker in active:
             if rng.random() > work_probs[day.weekday()]:
@@ -256,6 +279,16 @@ def _simulate_employer(
             period_start = day + timedelta(days=1)
             period_gross = defaultdict(float)
             period_transfers = defaultdict(float)
+
+        if day.weekday() == 0 or day == config.history_end:
+            _append_weekly_hr_extract(
+                employer,
+                workers,
+                day,
+                hr_extracts,
+                missing_worker_id=missing_worker_id,
+                missing_extract_date=missing_extract_date,
+            )
 
         if _month_end(day) and day < config.history_end:
             next_sequence = _apply_monthly_quits(
@@ -341,6 +374,7 @@ def _apply_monthly_quits(
     leaver_ids = {worker.worker_id for worker in leavers}
     for worker in leavers:
         worker.terminated_date = termination_date
+        worker.employment_status = "terminated"
 
     for row in tables["workers"]:
         if row["worker_id"] in leaver_ids:
@@ -364,6 +398,95 @@ def _apply_monthly_quits(
             }
         )
     return next_sequence
+
+
+def _plant_hr_changes(
+    employer: Employer,
+    workers: list[WorkerSpell],
+    tables: dict[str, list[dict[str, Any]]],
+    day: date,
+    clock: WriteClock,
+) -> tuple[str | None, date | None]:
+    """Plant deterministic role, location, pay, missing, and termination events."""
+    _ = employer
+    active = [worker for worker in workers if worker.terminated_date is None]
+    active.sort(key=lambda item: item.sequence)
+    if len(active) < 6:
+        return None, None
+
+    role_worker = active[0]
+    location_worker = active[1]
+    pay_worker = active[2]
+    missing_worker = active[3]
+    terminate_worker = active[4]
+    dual_worker = active[5]
+
+    role_worker.role = "lead"
+    location_worker.location = "site_2" if location_worker.location != "site_2" else "site_3"
+    pay_worker.hourly_wage_usd = _round_money(pay_worker.hourly_wage_usd + 1.25)
+    dual_worker.role = "supervisor"
+    dual_worker.location = "site_3" if dual_worker.location != "site_3" else "site_2"
+    terminate_worker.terminated_date = day
+    terminate_worker.employment_status = "terminated"
+
+    changed_ids = {
+        role_worker.worker_id,
+        pay_worker.worker_id,
+        terminate_worker.worker_id,
+    }
+    for row in tables["workers"]:
+        if row["worker_id"] == pay_worker.worker_id:
+            row["hourly_wage_usd"] = pay_worker.hourly_wage_usd
+            row["updated_at"] = clock.stamp()
+        if row["worker_id"] == terminate_worker.worker_id:
+            row["terminated_date"] = day.isoformat()
+            row["updated_at"] = clock.stamp()
+        elif row["worker_id"] in changed_ids:
+            row["updated_at"] = clock.stamp()
+
+    missing_extract = day + timedelta(days=(7 - day.weekday()) % 7 or 7)
+    return missing_worker.worker_id, missing_extract
+
+
+def _append_weekly_hr_extract(
+    employer: Employer,
+    workers: list[WorkerSpell],
+    extract_date: date,
+    hr_extracts: list[dict[str, Any]],
+    *,
+    missing_worker_id: str | None,
+    missing_extract_date: date | None,
+) -> None:
+    for worker in sorted(workers, key=lambda item: item.worker_id):
+        if worker.hired_date > extract_date:
+            continue
+        if (
+            missing_worker_id
+            and missing_extract_date
+            and worker.worker_id == missing_worker_id
+            and extract_date == missing_extract_date
+        ):
+            continue
+        status = worker.employment_status
+        if worker.terminated_date is not None and worker.terminated_date <= extract_date:
+            status = "terminated"
+        hr_extracts.append(
+            {
+                "employer_id": employer.employer_id,
+                "worker_id": worker.worker_id,
+                "hired_date": worker.hired_date.isoformat(),
+                "terminated_date": (
+                    worker.terminated_date.isoformat() if worker.terminated_date else ""
+                ),
+                "hourly_wage_usd": worker.hourly_wage_usd,
+                "state": worker.state,
+                "role": worker.role,
+                "location": worker.location,
+                "employment_status": status,
+                "extract_date": extract_date.isoformat(),
+                "enrolled_date": (worker.enrolled_date or worker.hired_date).isoformat(),
+            }
+        )
 
 
 def _row_payload(row: dict[str, Any]) -> dict[str, Any]:
@@ -417,7 +540,7 @@ def run_simulation(
     config: SimulationConfig,
     load_supabase: bool = True,
 ) -> SimulationResult:
-    tables, truth = generate_operational_tables(config)
+    tables, truth, hr_extracts = generate_operational_tables(config)
     reconcile_updated_at(tables, config.output_dir / "operational")
     _reset_output_dir(config.output_dir)
 
@@ -441,7 +564,7 @@ def run_simulation(
         )
 
     defects = plant_defects(extract_dir, seed=config.seed)
-    landing_paths = write_landing_files(config.output_dir, tables)
+    landing_paths = write_landing_files(config.output_dir, tables, hr_extracts)
     settlement_defects, defect_paths = plant_settlement_defects(config.output_dir)
     defects.extend(settlement_defects)
     relative_paths.extend(landing_paths)

@@ -3,20 +3,54 @@ version: 2
 models:
   - name: mart_reconciliation_breaks
     description: "One row = one transfer × file version behind a reconciliation break"
+    config:
+      contract:
+        enforced: true
     columns:
       - name: transfer_id
+        description: Transfer identifier.
+        data_type: varchar
         tests:
           - not_null
+      - name: worker_id
+        description: Hashed worker identifier.
+        data_type: varchar
       - name: employer_id
+        description: Employer identifier.
+        data_type: varchar
         tests:
           - not_null
+      - name: pay_period_id
+        description: Pay period identifier.
+        data_type: varchar
+      - name: logical_file
+        description: Logical settlement file key.
+        data_type: varchar
       - name: file_name
+        description: Settlement file path.
+        data_type: varchar
         tests:
           - not_null
       - name: file_version
+        description: Settlement file version.
+        data_type: varchar
         tests:
           - not_null
+      - name: file_version_num
+        description: Numeric settlement file version.
+        data_type: integer
+      - name: transfer_amount_usd
+        description: Transfer amount.
+        data_type: "{{ 'decimal(38,6)' if target.type == 'duckdb' else 'number(28,6)' }}"
+      - name: settled_amount_usd
+        description: Settled amount.
+        data_type: "{{ 'decimal(38,6)' if target.type == 'duckdb' else 'number(28,6)' }}"
+      - name: difference_usd
+        description: Break difference.
+        data_type: "{{ 'decimal(38,6)' if target.type == 'duckdb' else 'number(28,6)' }}"
       - name: break_reason
+        description: Break reason code.
+        data_type: varchar
         tests:
           - accepted_values:
               arguments:

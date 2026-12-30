@@ -10,25 +10,48 @@ models:
           - not_null
           - unique
       - name: employer_name
+        description: employer name.
         tests:
           - not_null
       - name: industry
+        description: Industry name.
         tests:
           - not_null
           - accepted_values:
               arguments:
                 values: ["retail", "restaurants", "auto_services"]
       - name: state
+        description: Two-letter state code.
         tests:
           - not_null
       - name: pay_frequency
+        description: pay frequency.
         tests:
           - accepted_values:
               arguments:
                 values: ["weekly", "biweekly"]
       - name: loaded_at
+        description: Warehouse load timestamp.
         tests:
           - not_null
+      - name: headcount
+        description: Configured headcount.
+      - name: go_live_date
+        description: Product go-live date.
+      - name: is_largest_client
+        description: True for the largest client flag.
+      - name: updated_at
+        description: Source update timestamp.
+      - name: batch_id
+        description: Extract batch identifier.
+      - name: extracted_at
+        description: Extract timestamp.
+      - name: file_name
+        description: Source file path.
+      - name: file_version
+        description: Source file version.
+      - name: file_checksum
+        description: Source file checksum.
     tests:
       - dbt_utils.unique_combination_of_columns:
           arguments:

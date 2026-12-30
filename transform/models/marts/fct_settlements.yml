@@ -3,42 +3,84 @@ version: 2
 models:
   - name: fct_settlements
     description: "One row = one settlement line per file version"
+    config:
+      contract:
+        enforced: true
     columns:
       - name: transfer_id
+        description: Transfer identifier.
+        data_type: varchar
         tests:
           - not_null
       - name: worker_id
+        description: Hashed worker identifier.
+        data_type: varchar
         tests:
           - not_null
       - name: employer_id
+        description: Employer identifier.
+        data_type: varchar
         tests:
           - not_null
           - relationships:
               arguments:
                 to: ref('dim_employer')
                 field: employer_id
-      - name: transfer_date
-        tests:
-          - relationships:
-              arguments:
-                to: ref('dim_date')
-                field: date_day
       - name: pay_period_id
+        description: Matched pay period identifier.
+        data_type: varchar
         tests:
           - relationships:
               arguments:
                 to: ref('dim_pay_period')
                 field: pay_period_id
+      - name: transfer_ts
+        description: Transfer timestamp.
+        data_type: timestamp
+      - name: transfer_date
+        description: Transfer calendar date.
+        data_type: date
+        tests:
+          - relationships:
+              arguments:
+                to: ref('dim_date')
+                field: date_day
+      - name: amount_usd
+        description: Settled amount.
+        data_type: "{{ 'decimal(38,6)' if target.type == 'duckdb' else 'number(28,6)' }}"
+        tests:
+          - not_null
+      - name: fee_usd
+        description: Settled fee.
+        data_type: "{{ 'decimal(38,6)' if target.type == 'duckdb' else 'number(28,6)' }}"
+      - name: status
+        description: Settlement status.
+        data_type: varchar
       - name: file_name
+        description: Settlement file path.
+        data_type: varchar
         tests:
           - not_null
       - name: file_version
+        description: Settlement file version.
+        data_type: varchar
         tests:
           - not_null
-      - name: amount_usd
-        tests:
-          - not_null
+      - name: file_version_num
+        description: Numeric settlement file version.
+        data_type: integer
+      - name: logical_file
+        description: Logical settlement file key.
+        data_type: varchar
+      - name: file_period
+        description: Coverage period parsed from the file name.
+        data_type: varchar
+      - name: file_checksum
+        description: Landed file checksum.
+        data_type: varchar
       - name: loaded_at
+        description: Warehouse load timestamp.
+        data_type: timestamp
         tests:
           - not_null
     tests:

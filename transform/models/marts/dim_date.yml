@@ -3,17 +3,32 @@ version: 2
 models:
   - name: dim_date
     description: "One row = one calendar day"
+    config:
+      contract:
+        enforced: true
     columns:
       - name: date_day
+        description: Calendar date.
+        data_type: date
         tests:
           - not_null
           - unique
       - name: year_number
+        description: Calendar year.
+        data_type: integer
         tests:
           - not_null
       - name: month_number
+        description: Calendar month number.
+        data_type: integer
         tests:
           - not_null
+      - name: day_of_month
+        description: Day of month.
+        data_type: integer
+      - name: day_of_week
+        description: Day of week number.
+        data_type: integer
     tests:
       - dbt_utils.unique_combination_of_columns:
           arguments:

@@ -1,0 +1,46 @@
+version: 2
+
+models:
+  - name: int_usage__worker_product_days
+    description: >
+      One row = one worker x product x day. Usage is kept only on days the
+      worker was employed and enrolled. Incremental runs reprocess a 3-day
+      lookback so late events can still land.
+    columns:
+      - name: worker_id
+        description: Hashed worker identifier.
+        tests:
+          - not_null
+      - name: employer_id
+        description: Employer identifier.
+        tests:
+          - not_null
+      - name: product_id
+        description: Product used on the day.
+        tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ["ewa"]
+      - name: usage_date
+        description: Calendar day of product use.
+        tests:
+          - not_null
+      - name: event_count
+        description: Count of product events on the day.
+        tests:
+          - not_null
+      - name: amount_usd
+        description: Settled product amount on the day. Reversals contribute zero.
+        tests:
+          - not_null
+      - name: updated_at
+        description: Latest source update timestamp for the day's events.
+
+    tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns:
+              - worker_id
+              - product_id
+              - usage_date

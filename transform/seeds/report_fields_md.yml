@@ -7,15 +7,19 @@ seeds:
       definition and the May 5, 2026 OFR advisory reference.
     columns:
       - name: report_field
+        description: Maryland report field name.
         tests:
           - not_null
           - unique
       - name: definition
+        description: definition.
         tests:
           - not_null
       - name: maryland_reference
+        description: maryland reference.
         tests:
           - not_null
       - name: advisory_url
+        description: advisory url.
         tests:
           - not_null

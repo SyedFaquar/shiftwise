@@ -9,15 +9,19 @@ models:
       Worker state and settlement file versions remain current-state attributes.
     columns:
       - name: period_start
+        description: Period start date.
         tests:
           - not_null
       - name: period_end
+        description: Period end date.
         tests:
           - not_null
       - name: as_of_date
+        description: Report as-of date.
         tests:
           - not_null
       - name: report_field
+        description: Maryland report field name.
         tests:
           - not_null
           - relationships:
@@ -25,8 +29,15 @@ models:
                 to: ref('report_fields_md')
                 field: report_field
       - name: metric_value
+        description: Reported metric value.
         tests:
           - not_null
+      - name: definition
+        description: Plain-English report field definition.
+      - name: maryland_reference
+        description: Maryland advisory reference.
+      - name: advisory_url
+        description: Advisory URL.
     tests:
       - dbt_utils.unique_combination_of_columns:
           arguments:

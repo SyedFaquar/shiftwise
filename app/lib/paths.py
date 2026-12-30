@@ -6,7 +6,7 @@ import contextlib
 import os
 from pathlib import Path
 
-REQUIRED_TABLES = (
+CORE_REQUIRED_TABLES = (
     "mart_reconciliation",
     "mart_reconciliation_breaks",
     "rpt_md_ewa_annual",
@@ -15,6 +15,8 @@ REQUIRED_TABLES = (
     "app_health",
     "defect_detection",
 )
+ADOPTION_TABLES = ("mart_adoption_cohorts",)
+REQUIRED_TABLES = CORE_REQUIRED_TABLES + ADOPTION_TABLES
 
 
 def repo_root() -> Path:

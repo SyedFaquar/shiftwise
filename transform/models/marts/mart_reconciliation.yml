@@ -6,32 +6,71 @@ models:
       One row = one pay period × employer × settlement file version. Compares
       transfers paid, payroll deducted, settlement totals, still owed, and
       whether the settlement file is the latest version.
+    config:
+      contract:
+        enforced: true
     columns:
       - name: pay_period_id
+        description: Pay period identifier.
+        data_type: varchar
         tests:
           - not_null
       - name: employer_id
+        description: Employer identifier.
+        data_type: varchar
         tests:
           - not_null
+      - name: pay_date
+        description: Payroll pay date.
+        data_type: date
+      - name: period_start
+        description: Pay period start date.
+        data_type: date
+      - name: period_end
+        description: Pay period end date.
+        data_type: date
       - name: logical_file
+        description: Logical settlement file key.
+        data_type: varchar
         tests:
           - not_null
+      - name: file_name
+        description: Settlement file path.
+        data_type: varchar
       - name: file_version
+        description: Settlement file version.
+        data_type: varchar
         tests:
           - not_null
+      - name: file_version_num
+        description: Numeric settlement file version.
+        data_type: integer
       - name: transfers_paid_usd
+        description: Transfers paid in the period.
+        data_type: "{{ 'decimal(38,6)' if target.type == 'duckdb' else 'number(28,6)' }}"
         tests:
           - not_null
       - name: deducted_usd
+        description: Payroll deductions in the period.
+        data_type: "{{ 'decimal(38,6)' if target.type == 'duckdb' else 'number(28,6)' }}"
         tests:
           - not_null
+      - name: settled_usd
+        description: Settlement file total.
+        data_type: "{{ 'decimal(38,6)' if target.type == 'duckdb' else 'number(28,6)' }}"
       - name: still_owed_usd
+        description: Amount still owed after recoveries.
+        data_type: "{{ 'decimal(38,6)' if target.type == 'duckdb' else 'number(28,6)' }}"
         tests:
           - not_null
       - name: difference_usd
+        description: Reconciliation difference.
+        data_type: "{{ 'decimal(38,6)' if target.type == 'duckdb' else 'number(28,6)' }}"
         tests:
           - not_null
       - name: reconciliation_status
+        description: Period reconciliation status.
+        data_type: varchar
         tests:
           - accepted_values:
               arguments:
@@ -42,6 +81,8 @@ models:
                   - missing_settlement_file
                   - outside_pay_period
       - name: is_latest_file_version
+        description: True for the latest settlement file version.
+        data_type: boolean
         tests:
           - not_null
     tests:

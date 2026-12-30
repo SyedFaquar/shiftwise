@@ -4,7 +4,7 @@ select
     employers.employer_name,
     employers.industry,
     employers.state,
-    employers.headcount,
+    cast(employers.headcount as integer) as headcount,
     employers.pay_frequency,
     employers.go_live_date,
     employers.is_largest_client,

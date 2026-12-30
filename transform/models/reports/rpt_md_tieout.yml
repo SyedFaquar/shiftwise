@@ -8,21 +8,27 @@ models:
       and must appear as reversed_still_settled breaks.
     columns:
       - name: check_name
+        description: Tie-out check name.
         tests:
           - not_null
           - unique
       - name: left_value
+        description: Left-hand tie-out value.
         tests:
           - not_null
       - name: right_value
+        description: Right-hand tie-out value.
         tests:
           - not_null
       - name: passed
+        description: True when the tie-out check passed.
         tests:
           - not_null
           - accepted_values:
               arguments:
                 values: [true]
+      - name: difference_value
+        description: Difference between the two tie-out values.
     tests:
       - dbt_utils.unique_combination_of_columns:
           arguments:

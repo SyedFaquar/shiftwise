@@ -8,26 +8,51 @@ models:
       even when that version has no lines in the period.
     columns:
       - name: transfer_id
+        description: Transfer identifier.
         tests:
           - not_null
       - name: employer_id
+        description: Employer identifier.
         tests:
           - not_null
       - name: pay_period_id
+        description: pay period id.
         tests:
           - not_null
       - name: logical_file
+        description: logical file.
         tests:
           - not_null
       - name: snapshot_file_version
+        description: snapshot file version.
         tests:
           - not_null
       - name: snapshot_version_num
+        description: snapshot version num.
         tests:
           - not_null
       - name: is_latest_snapshot
+        description: is latest snapshot.
         tests:
           - not_null
+      - name: worker_id
+        description: Hashed worker identifier.
+      - name: settlement_pay_period_id
+        description: Pay period inferred from the settlement line.
+      - name: transfer_date
+        description: Transfer calendar date.
+      - name: amount_usd
+        description: Amount in USD.
+      - name: fee_usd
+        description: Fee in USD.
+      - name: file_name
+        description: Source file path.
+      - name: file_version
+        description: Source file version.
+      - name: file_version_num
+        description: Numeric source file version.
+      - name: latest_snapshot_version_num
+        description: Latest snapshot version number.
     tests:
       - dbt_utils.unique_combination_of_columns:
           arguments:

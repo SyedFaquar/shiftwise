@@ -6,16 +6,25 @@ models:
       One row = one deduction line. Negative and short deduction amounts are
       legitimate payroll recovery events and are retained. Planned payroll
       lines are used only when no deduction file exists for the payroll run.
+    config:
+      contract:
+        enforced: true
     columns:
       - name: deduction_id
+        description: Deduction identifier.
+        data_type: varchar
         tests:
           - not_null
           - unique
       - name: payroll_line_id
+        description: Payroll line identifier.
+        data_type: varchar
         tests:
           - not_null
           - unique
       - name: pay_period_id
+        description: Pay period identifier.
+        data_type: varchar
         tests:
           - not_null
           - relationships:
@@ -23,29 +32,54 @@ models:
                 to: ref('dim_pay_period')
                 field: pay_period_id
       - name: worker_id
+        description: Hashed worker identifier.
+        data_type: varchar
         tests:
           - not_null
       - name: employer_id
+        description: Employer identifier.
+        data_type: varchar
         tests:
           - not_null
           - relationships:
               arguments:
                 to: ref('dim_employer')
                 field: employer_id
+      - name: period_start
+        description: Pay period start date.
+        data_type: date
+      - name: period_end
+        description: Pay period end date.
+        data_type: date
       - name: pay_date
+        description: Payroll pay date.
+        data_type: date
         tests:
           - relationships:
               arguments:
                 to: ref('dim_date')
                 field: date_day
+      - name: gross_pay_usd
+        description: Gross pay on the deduction line.
+        data_type: "{{ 'decimal(38,6)' if target.type == 'duckdb' else 'number(28,6)' }}"
+      - name: deduction_amount_usd
+        description: Amount recovered from pay.
+        data_type: "{{ 'decimal(38,6)' if target.type == 'duckdb' else 'number(28,6)' }}"
+        tests:
+          - not_null
+      - name: net_pay_usd
+        description: Net pay after the deduction.
+        data_type: "{{ 'decimal(38,6)' if target.type == 'duckdb' else 'number(28,6)' }}"
       - name: deduction_source
+        description: actual_file or planned_fallback.
+        data_type: varchar
         tests:
           - accepted_values:
               arguments:
                 values: ["actual_file", "planned_fallback"]
-      - name: deduction_amount_usd
-        tests:
-          - not_null
+      - name: loaded_at
+        description: Warehouse load timestamp.
+        data_type: timestamp
     tests:
       - dbt_utils.unique_combination_of_columns:
           arguments:

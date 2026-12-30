@@ -26,6 +26,19 @@ PAYROLL_HEADER = [
     "transfer_deduction_usd",
     "net_pay_usd",
 ]
+HR_HEADER = [
+    "employer_id",
+    "worker_id",
+    "hired_date",
+    "terminated_date",
+    "hourly_wage_usd",
+    "state",
+    "role",
+    "location",
+    "employment_status",
+    "extract_date",
+    "enrolled_date",
+]
 
 
 def _write_csv(path: Path, header: list[str], rows: list[dict[str, Any]]) -> None:
@@ -65,8 +78,12 @@ def _settlement_rows_for_run(
     return rows
 
 
-def write_landing_files(output_dir: Path, tables: dict[str, list[dict[str, Any]]]) -> list[str]:
-    """Write clean settlement files and payroll deduction files for later landing."""
+def write_landing_files(
+    output_dir: Path,
+    tables: dict[str, list[dict[str, Any]]],
+    hr_extracts: list[dict[str, Any]] | None = None,
+) -> list[str]:
+    """Write clean settlement, payroll deduction, and weekly HR extract files."""
     relative_paths: list[str] = []
     runs_by_employer: dict[str, list[dict[str, Any]]] = defaultdict(list)
     for run in tables["payroll_runs"]:
@@ -105,6 +122,17 @@ def write_landing_files(output_dir: Path, tables: dict[str, list[dict[str, Any]]
             f"payroll_deductions_{run['period_end']}.csv"
         )
         _write_csv(output_dir / relative, PAYROLL_HEADER, lines)
+        relative_paths.append(relative)
+
+    extracts_by_file: dict[tuple[str, str], list[dict[str, Any]]] = defaultdict(list)
+    for row in hr_extracts or []:
+        extracts_by_file[(row["employer_id"], row["extract_date"])].append(row)
+    for (employer_id, extract_date), rows in sorted(extracts_by_file.items()):
+        rows = sorted(rows, key=lambda item: item["worker_id"])
+        relative = (
+            f"landing_clean/client_hr_extract/{employer_id}/client_hr_extract_{extract_date}.csv"
+        )
+        _write_csv(output_dir / relative, HR_HEADER, rows)
         relative_paths.append(relative)
 
     return relative_paths

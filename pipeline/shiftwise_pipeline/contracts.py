@@ -283,6 +283,11 @@ class ContractModel(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
 
+HR_ROLES = {"associate", "lead", "supervisor"}
+HR_STATUSES = {"active", "leave", "terminated"}
+LOCATION_RE = re.compile(r"^site_[a-z0-9_]+$")
+
+
 class ClientHrExtractRow(ContractModel):
     employer_id: str
     worker_id: str
@@ -296,6 +301,11 @@ class ClientHrExtractRow(ContractModel):
         return _finite_number(value)
 
     state: str = Field(min_length=2, max_length=2)
+    role: str | None = None
+    location: str | None = None
+    employment_status: str | None = None
+    extract_date: date | None = None
+    enrolled_date: date | None = None
 
     @field_validator("employer_id")
     @classmethod
@@ -311,12 +321,45 @@ class ClientHrExtractRow(ContractModel):
             raise ValueError("worker_id must be a hashed wrk_ identifier")
         return value
 
-    @field_validator("hired_date", "terminated_date", mode="before")
+    @field_validator(
+        "hired_date",
+        "terminated_date",
+        "extract_date",
+        "enrolled_date",
+        mode="before",
+    )
     @classmethod
     def _dates(cls, value: object) -> object:
         if value in (None, ""):
             return None
         return _parse_date(value)
+
+    @field_validator("role")
+    @classmethod
+    def _role(cls, value: str | None) -> str | None:
+        if value in (None, ""):
+            return None
+        if value not in HR_ROLES:
+            raise ValueError("role must be associate, lead, or supervisor")
+        return value
+
+    @field_validator("location")
+    @classmethod
+    def _location(cls, value: str | None) -> str | None:
+        if value in (None, ""):
+            return None
+        if not LOCATION_RE.match(value):
+            raise ValueError("location must be a site_ code")
+        return value
+
+    @field_validator("employment_status")
+    @classmethod
+    def _employment_status(cls, value: str | None) -> str | None:
+        if value in (None, ""):
+            return None
+        if value not in HR_STATUSES:
+            raise ValueError("employment_status must be active, leave, or terminated")
+        return value
 
 
 class SettlementRow(ContractModel):
@@ -438,6 +481,11 @@ CONTRACTS: dict[str, FileContract] = {
             "terminated_date": "date",
             "hourly_wage_usd": "number",
             "state": "string",
+            "role": "string",
+            "location": "string",
+            "employment_status": "string",
+            "extract_date": "date",
+            "enrolled_date": "date",
         },
         model=ClientHrExtractRow,
     ),
@@ -702,7 +750,7 @@ def validate_rows(file_type: str, columns: list[str], rows: list[dict[str, Any]]
     if missing:
         result.failures.append(f"Missing required columns: {', '.join(missing)}")
 
-    extra = [column for column in all_keys if column not in contract.required_columns]
+    extra = [column for column in all_keys if column not in contract.column_types]
     result.extra_columns = extra
     if extra:
         result.failures.append(

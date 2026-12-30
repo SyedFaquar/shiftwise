@@ -5,10 +5,12 @@ models:
     description: "One row = one earned-wage transfer"
     columns:
       - name: transfer_id
+        description: Transfer identifier.
         tests:
           - not_null
           - unique
       - name: worker_id
+        description: Hashed worker identifier.
         tests:
           - not_null
           - relationships:
@@ -16,6 +18,7 @@ models:
                 to: ref('stg_workers')
                 field: worker_id
       - name: employer_id
+        description: Employer identifier.
         tests:
           - not_null
           - relationships:
@@ -23,16 +26,37 @@ models:
                 to: ref('stg_employers')
                 field: employer_id
       - name: transfer_ts
+        description: Transfer timestamp.
         tests:
           - not_null
       - name: status
+        description: Status value.
         tests:
           - accepted_values:
               arguments:
                 values: ["settled", "reversed"]
       - name: loaded_at
+        description: Warehouse load timestamp.
         tests:
           - not_null
+      - name: transfer_date
+        description: Transfer calendar date.
+      - name: amount_usd
+        description: Amount in USD.
+      - name: fee_usd
+        description: Fee in USD.
+      - name: updated_at
+        description: Source update timestamp.
+      - name: batch_id
+        description: Extract batch identifier.
+      - name: extracted_at
+        description: Extract timestamp.
+      - name: file_name
+        description: Source file path.
+      - name: file_version
+        description: Source file version.
+      - name: file_checksum
+        description: Source file checksum.
     tests:
       - dbt_utils.unique_combination_of_columns:
           arguments:

@@ -5,10 +5,12 @@ models:
     description: "One row = one worker employment spell"
     columns:
       - name: worker_id
+        description: Hashed worker identifier.
         tests:
           - not_null
           - unique
       - name: employer_id
+        description: Employer identifier.
         tests:
           - not_null
           - relationships:
@@ -16,14 +18,33 @@ models:
                 to: ref('stg_employers')
                 field: employer_id
       - name: hired_date
+        description: Employment start date.
         tests:
           - not_null
       - name: hourly_wage_usd
+        description: Hourly pay rate in USD.
         tests:
           - not_null
       - name: loaded_at
+        description: Warehouse load timestamp.
         tests:
           - not_null
+      - name: terminated_date
+        description: Employment exit date.
+      - name: state
+        description: Two-letter state code.
+      - name: updated_at
+        description: Source update timestamp.
+      - name: batch_id
+        description: Extract batch identifier.
+      - name: extracted_at
+        description: Extract timestamp.
+      - name: file_name
+        description: Source file path.
+      - name: file_version
+        description: Source file version.
+      - name: file_checksum
+        description: Source file checksum.
     tests:
       - dbt_utils.unique_combination_of_columns:
           arguments:

@@ -55,7 +55,7 @@ make load      # load raw objects into DuckDB or Snowflake
 make build     # dbt models, seeds, tests, and source freshness
 make export    # mart and report Parquet in exports/latest
 make file-report # file the Maryland report once for RUN_ID
-make app       # Streamlit v1 reading Parquet exports
+make app       # Streamlit reading Parquet exports
 ```
 
 ## AI commands

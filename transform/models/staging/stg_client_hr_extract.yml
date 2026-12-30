@@ -4,20 +4,45 @@ models:
   - name: stg_client_hr_extract
     description: "One row = one worker employment spell in the latest client HR extract"
     columns:
+      - name: employer_id
+        description: Employer identifier.
+        tests:
+          - not_null
       - name: worker_id
+        description: Hashed worker identifier.
         tests:
           - not_null
           - unique
-      - name: employer_id
-        tests:
-          - not_null
       - name: hired_date
+        description: Employment start date.
         tests:
           - not_null
+      - name: terminated_date
+        description: Exit date. Empty while the spell is open.
       - name: hourly_wage_usd
+        description: Hourly pay rate in USD.
         tests:
           - not_null
+      - name: state
+        description: Two-letter state code.
+      - name: role
+        description: Job role on the latest extract.
+      - name: location
+        description: Work-site code on the latest extract.
+      - name: employment_status
+        description: HR status on the latest extract.
+      - name: extract_date
+        description: Extract date on the latest file when present.
+      - name: enrolled_date
+        description: Product enrollment date when present.
+      - name: file_name
+        description: Landed file path.
+      - name: file_version
+        description: Landed file version.
+      - name: file_checksum
+        description: Landed file checksum.
       - name: loaded_at
+        description: Warehouse load timestamp.
         tests:
           - not_null
     tests:

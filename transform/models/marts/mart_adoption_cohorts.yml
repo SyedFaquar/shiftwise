@@ -1,0 +1,74 @@
+version: 2
+
+models:
+  - name: mart_adoption_cohorts
+    description: >
+      One row = one employer x product x first-use month x months since.
+      Adoption and repeat-use rates. is_mature is false until the cohort has
+      a full follow-up month; immature rows stay visible and are excluded
+      from averages.
+    config:
+      contract:
+        enforced: true
+    columns:
+      - name: employer_id
+        description: Employer identifier.
+        data_type: varchar
+        tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_employer')
+                field: employer_id
+      - name: product_id
+        description: Product identifier.
+        data_type: varchar
+        tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ["ewa"]
+      - name: first_use_month
+        description: Month of the worker's first product use.
+        data_type: date
+        tests:
+          - not_null
+      - name: months_since
+        description: Follow-up month offset from first-use month.
+        data_type: "{{ 'bigint' if target.type == 'duckdb' else 'integer' }}"
+        tests:
+          - not_null
+      - name: cohort_workers
+        description: Workers whose first use falls in the cohort month.
+        data_type: "{{ 'bigint' if target.type == 'duckdb' else 'integer' }}"
+        tests:
+          - not_null
+      - name: active_workers
+        description: Cohort workers who used the product in the follow-up month.
+        data_type: "{{ 'bigint' if target.type == 'duckdb' else 'integer' }}"
+        tests:
+          - not_null
+      - name: repeat_use_rate
+        description: active_workers divided by cohort_workers.
+        data_type: "{{ 'decimal(38,6)' if target.type == 'duckdb' else 'number(28,6)' }}"
+      - name: adoption_rate
+        description: >
+          Cohort workers divided by workers enrolled at the employer on or
+          before the last day of the first-use month and not terminated before
+          that month started.
+        data_type: "{{ 'decimal(38,6)' if target.type == 'duckdb' else 'number(28,6)' }}"
+        tests:
+          - not_null
+      - name: is_mature
+        description: True when the follow-up month has a full month of history.
+        data_type: boolean
+        tests:
+          - not_null
+    tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns:
+              - employer_id
+              - product_id
+              - first_use_month
+              - months_since

@@ -125,6 +125,11 @@ TABLE_COLUMNS: dict[str, tuple[str, ...]] = {
         "terminated_date",
         "hourly_wage_usd",
         "state",
+        "role",
+        "location",
+        "employment_status",
+        "extract_date",
+        "enrolled_date",
     ),
     "settlement_files": (
         "transfer_id",
@@ -314,6 +319,19 @@ class DuckDBWarehouse:
         columns = list(TABLE_COLUMNS[table_name]) + list(METADATA_COLUMNS)
         column_sql = ", ".join(_column_ddl(column, "timestamptz") for column in columns)
         self.connection.execute(f"create table if not exists raw.{table_name} ({column_sql})")
+        existing = {
+            row[0]
+            for row in self.connection.execute(
+                "select column_name from information_schema.columns "
+                "where table_schema = 'raw' and table_name = ?",
+                [table_name],
+            ).fetchall()
+        }
+        for column in columns:
+            if column not in existing:
+                self.connection.execute(
+                    f"alter table raw.{table_name} add column {_column_ddl(column, 'timestamptz')}"
+                )
 
     def load_table(self, table_name: str, table: pa.Table, stage_name: str = "") -> int:
         _ = stage_name
@@ -469,6 +487,11 @@ class SnowflakeWarehouse:
             cursor.execute(
                 f"create table if not exists {self._table_fqn(table_name)} ({column_sql})"
             )
+            for column in columns:
+                cursor.execute(
+                    f"alter table {self._table_fqn(table_name)} "
+                    f"add column if not exists {_column_ddl(column, 'timestamp_tz')}"
+                )
 
     def _stage_name(self) -> str:
         return (

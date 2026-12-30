@@ -213,3 +213,20 @@ belong in `docs/adr/`.
   parser bugs still fail the command.
 - Export and filing locks import `fcntl` lazily and fall back to `msvcrt` on
   Windows so other pipeline commands can start.
+
+## 2026-12-30 — Phase 5: Workers, products, and history
+
+- Simulator now writes weekly client HR extracts with role, location, pay
+  rate, and status, including planted role, location, and pay changes, a
+  worker missing for one extract, and a real termination.
+- Added extract-change capture, a check snapshot on current worker
+  attributes, and SCD Type 2 `dim_worker`. Missing extract rows stay review
+  flags. Only a termination date is an exit.
+- Shifts and transfers join the worker window valid on the event date.
+  Fan-out tests keep fact row counts unchanged.
+- Added daily product usage with a 3-day late-event lookback and adoption
+  cohorts that flag immature follow-up months.
+- Enforced mart contracts, added grain and money-integrity tests, and
+  published Streamlit Adoption plus dbt docs workflow sources.
+- Accepted ADR 0007 for SCD2, missing-versus-terminated, lookback, and
+  cohort maturity.

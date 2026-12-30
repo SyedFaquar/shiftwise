@@ -5,25 +5,43 @@ models:
     description: "One row = one settled transfer in one settlement file version"
     columns:
       - name: transfer_id
+        description: Transfer identifier.
         tests:
           - not_null
       - name: worker_id
+        description: Hashed worker identifier.
         tests:
           - not_null
       - name: employer_id
+        description: Employer identifier.
         tests:
           - not_null
       - name: file_version
+        description: Source file version.
         tests:
           - not_null
       - name: status
+        description: Status value.
         tests:
           - accepted_values:
               arguments:
                 values: ["settled"]
       - name: loaded_at
+        description: Warehouse load timestamp.
         tests:
           - not_null
+      - name: transfer_ts
+        description: Transfer timestamp.
+      - name: transfer_date
+        description: Transfer calendar date.
+      - name: amount_usd
+        description: Amount in USD.
+      - name: fee_usd
+        description: Fee in USD.
+      - name: file_name
+        description: Source file path.
+      - name: file_checksum
+        description: Source file checksum.
     tests:
       - dbt_utils.unique_combination_of_columns:
           arguments:

@@ -9,7 +9,7 @@ import pandas as pd
 import streamlit as st
 
 from app.lib.data import STALE_AFTER_DAYS, format_last_run, health_snapshot, load_app_tables
-from app.lib.paths import export_cache_token, exports_dir, is_sample_exports
+from app.lib.paths import CORE_REQUIRED_TABLES, export_cache_token, exports_dir, is_sample_exports
 
 
 @st.cache_data(show_spinner=False)
@@ -41,7 +41,11 @@ def current_exports_dir() -> Path:
 def render_missing_exports(directory: Path | None = None) -> bool:
     root = directory or current_exports_dir()
     status = cached_load_status(str(root), export_cache_token(root))
-    invalid = [name for name, item in status.items() if item.get("invalid")]
+    invalid = [
+        name
+        for name, item in status.items()
+        if name in CORE_REQUIRED_TABLES and item.get("invalid")
+    ]
     if invalid:
         st.error(
             "The current export is invalid or unreadable. Run `make export` again, "
@@ -51,7 +55,9 @@ def render_missing_exports(directory: Path | None = None) -> bool:
         for name in invalid:
             st.write(f"- `{name}.parquet`")
         return True
-    missing = [name for name, item in status.items() if item["missing"]]
+    missing = [
+        name for name, item in status.items() if name in CORE_REQUIRED_TABLES and item["missing"]
+    ]
     if not missing:
         return False
     st.error(

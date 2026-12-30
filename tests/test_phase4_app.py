@@ -219,6 +219,7 @@ def test_app_pages_use_cache_and_never_query_the_warehouse() -> None:
         APP_ROOT / "views" / "overview.py",
         APP_ROOT / "views" / "reconciliation.py",
         APP_ROOT / "views" / "state_report.py",
+        APP_ROOT / "views" / "adoption.py",
         APP_ROOT / "lib" / "ui.py",
         APP_ROOT / "lib" / "data.py",
     ]
@@ -229,6 +230,7 @@ def test_app_pages_use_cache_and_never_query_the_warehouse() -> None:
     assert 'url_path="overview"' in entry
     assert 'url_path="reconciliation"' in entry
     assert 'url_path="state_report"' in entry
+    assert 'url_path="adoption"' in entry
     for banned in ("duckdb", "snowflake", "SHIFTWISE_DUCKDB", "dbt"):
         assert banned not in combined.lower()
 

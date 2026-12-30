@@ -7,6 +7,7 @@ profile: shiftwise
 model-paths: ["models"]
 macro-paths: ["macros"]
 seed-paths: ["seeds"]
+snapshot-paths: ["snapshots"]
 test-paths: ["tests"]
 analysis-paths: ["analyses"]
 target-path: target
@@ -21,6 +22,12 @@ vars:
   settlement_grace_days: 3
   unassigned_grace_days: 35
   reconciliation_as_of: null
+  usage_lookback_days: 3
+  cohort_maturity_months: 1
+  max_advance_ratio: 0.50
+  row_count_anomaly_low: 0.50
+  row_count_anomaly_high: 2.00
+  row_count_anomaly_zero_floor: 0
 
 models:
   shiftwise:
@@ -36,6 +43,10 @@ models:
     reports:
       +schema: reports
       +materialized: table
+
+snapshots:
+  shiftwise:
+    +schema: snapshots
 
 seeds:
   shiftwise:

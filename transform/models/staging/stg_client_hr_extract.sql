@@ -16,6 +16,19 @@ renamed as (
         {{ as_date("terminated_date") }} as terminated_date,
         {{ as_number("hourly_wage_usd") }} as hourly_wage_usd,
         state,
+        coalesce(nullif(trim(cast("role" as {{ dbt.type_string() }})), ''), 'associate') as "role",
+        coalesce(nullif(trim(cast("location" as {{ dbt.type_string() }})), ''), 'site_1') as "location",
+        coalesce(
+            nullif(trim(cast(employment_status as {{ dbt.type_string() }})), ''),
+            case
+                when terminated_date is null
+                    or trim(cast(terminated_date as {{ dbt.type_string() }})) = ''
+                    then 'active'
+                else 'terminated'
+            end
+        ) as employment_status,
+        {{ as_date("extract_date") }} as extract_date,
+        {{ as_date("enrolled_date") }} as enrolled_date,
         _file_name as file_name,
         _file_version as file_version,
         {{ file_version_number("_file_version") }} as file_version_num,
@@ -70,6 +83,11 @@ select
     terminated_date,
     hourly_wage_usd,
     state,
+    "role",
+    "location",
+    employment_status,
+    extract_date,
+    enrolled_date,
     file_name,
     file_version,
     file_checksum,

@@ -5,23 +5,40 @@ models:
     description: "One row = one industry JOLTS quits rate for one month"
     columns:
       - name: series_id
+        description: BLS series identifier.
         tests:
           - not_null
       - name: industry
+        description: Industry name.
         tests:
           - not_null
           - accepted_values:
               arguments:
                 values: ["retail", "restaurants", "auto_services"]
       - name: year
+        description: Calendar year.
         tests:
           - not_null
       - name: month
+        description: Calendar month.
         tests:
           - not_null
       - name: loaded_at
+        description: Warehouse load timestamp.
         tests:
           - not_null
+      - name: period
+        description: BLS period code.
+      - name: quits_rate
+        description: JOLTS quits rate.
+      - name: extracted_at
+        description: Extract timestamp.
+      - name: file_name
+        description: Source file path.
+      - name: file_version
+        description: Source file version.
+      - name: file_checksum
+        description: Source file checksum.
     tests:
       - dbt_utils.unique_combination_of_columns:
           arguments:

@@ -77,9 +77,9 @@ select
     pay_periods.period_start,
     pay_periods.period_end,
     pay_periods.pay_date,
-    combined.gross_pay_usd,
-    combined.deduction_amount_usd,
-    combined.net_pay_usd,
+    cast(combined.gross_pay_usd as decimal(38, 6)) as gross_pay_usd,
+    cast(combined.deduction_amount_usd as decimal(38, 6)) as deduction_amount_usd,
+    cast(combined.net_pay_usd as decimal(38, 6)) as net_pay_usd,
     combined.deduction_source,
     combined.loaded_at
 from combined
