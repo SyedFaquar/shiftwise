@@ -25,8 +25,16 @@ def sample_exports_dir() -> Path:
     return repo_root() / "exports" / "sample"
 
 
+def published_exports_dir() -> Path:
+    return repo_root() / "exports" / "published"
+
+
 def latest_exports_dir() -> Path:
     return repo_root() / "exports" / "latest"
+
+
+def _dir_has_parquet(directory: Path) -> bool:
+    return directory.is_dir() and any(directory.glob("*.parquet"))
 
 
 def recover_latest_exports(exports_root: Path | None = None) -> Path:
@@ -44,8 +52,11 @@ def exports_dir() -> Path:
     if override:
         return Path(override)
     latest = recover_latest_exports()
-    if any(latest.glob("*.parquet")):
+    if _dir_has_parquet(latest):
         return latest
+    published = published_exports_dir()
+    if _dir_has_parquet(published):
+        return published
     return sample_exports_dir()
 
 
@@ -53,6 +64,14 @@ def is_sample_exports(directory: Path | None = None) -> bool:
     root = directory or exports_dir()
     try:
         return root.resolve() == sample_exports_dir().resolve()
+    except OSError:
+        return False
+
+
+def is_published_exports(directory: Path | None = None) -> bool:
+    root = directory or exports_dir()
+    try:
+        return root.resolve() == published_exports_dir().resolve()
     except OSError:
         return False
 

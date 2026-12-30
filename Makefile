@@ -1,4 +1,4 @@
-.PHONY: setup lint test simulate extract publish-landing land load build export file-report app
+.PHONY: setup lint test simulate extract publish-landing land load build export file-report publish-app-data app
 
 UV ?= uv
 SQL_FILES := $(shell find . \( -path './.venv' -o -path './.git' -o -path './transform' -o -path './transform/target' -o -path './transform/dbt_packages' \) -prune -o -name '*.sql' -print)
@@ -52,6 +52,9 @@ export:
 
 file-report:
 	PYTHONPATH=$(PYTHONPATH_VALUE) $(UV) run python -m shiftwise_pipeline file-report --run-id $${RUN_ID:?RUN_ID is required}
+
+publish-app-data:
+	PYTHONPATH=$(PYTHONPATH_VALUE) $(UV) run python -m shiftwise_pipeline publish-app-data
 
 app:
 	PYTHONPATH=$(PYTHONPATH_VALUE) $(UV) run streamlit run app/streamlit_app.py

@@ -12,8 +12,7 @@ simulator produces operational product events. A pipeline lands those events and
 public benchmarks, dbt models them, and a Streamlit app reads consumer marts
 from Parquet exports.
 
-**Live app:** pending Streamlit Community Cloud deploy. After deploy, replace
-this line with the public URL.
+**Live app:** [https://shiftwise-pddzmjcfkpkcpkjuale8kf.streamlit.app/](https://shiftwise-pddzmjcfkpkcpkjuale8kf.streamlit.app/)
 
 ## Architecture
 
@@ -61,6 +60,7 @@ make load
 make build
 make export
 make file-report RUN_ID=md-2026-annual
+make publish-app-data
 make app
 ```
 
@@ -83,9 +83,12 @@ or into Snowflake when key-pair variables are set. `make build` runs
 Maryland annual report, then source freshness. `make export` writes marts and
 reports to `exports/latest/`. `make file-report RUN_ID=...` files the Maryland
 report once under `exports/filed/md/<period>/<run_id>.parquet` and refuses an
-empty report or a failed tie-out. `make app` starts Streamlit against
-`exports/latest/` when present, otherwise the committed sample in
-`exports/sample/`. The app never queries DuckDB or Snowflake.
+empty report or a failed tie-out. `make publish-app-data` copies the
+app-required tables from a complete, verified `exports/latest/` into
+`exports/published/` for Community Cloud.
+`make app` starts Streamlit against `exports/latest/` when present, otherwise
+the committed published export in `exports/published/`, otherwise the sample
+in `exports/sample/`. The app never queries DuckDB or Snowflake.
 Supabase loads use the
 `SUPABASE_DB_URL` GitHub secret through the **Simulate and load Supabase**
 workflow. R2 access uses `R2_BUCKET`, `R2_ACCESS_KEY_ID`,
@@ -103,7 +106,8 @@ simulator/            Product-data simulator and employer config
 pipeline/             Extract, land, and load jobs
 transform/            dbt project, DuckDB dev target, and staging models
 app/                  Streamlit v1: Overview, Reconciliation, and State report
-exports/sample/       Committed sample Parquet for local runs and Community Cloud
+exports/sample/       Committed sample Parquet fallback
+exports/published/    Committed full-run Parquet for Community Cloud
 exports/latest/       Local `make export` output, gitignored
 supabase/migrations/  Operational schema
 infra/terraform/      Cloudflare R2, Snowflake warehouse, and HCP Terraform remote state
@@ -139,9 +143,15 @@ On the seeded small-employer fixture used by the settlement-defect test:
 | Detection rate | 100% |
 | Maryland tie-out checks | 13 / 13 passed |
 
-The committed `exports/sample/` data is a frozen Phase 4 money-model fixture.
-It shows detection **2 / 2 (100%)** and a passing Maryland tie-out so the app
-can run on Streamlit Community Cloud without warehouse credentials. The app
+The committed `exports/published/` data is a full seeded pipeline run. It
+shows detection **6 / 6 (100%)** and a passing Maryland tie-out so the live
+app can run on Streamlit Community Cloud without warehouse credentials. The
+app labels that folder as published data, shows its real run and
+data-through dates, and does not apply the live stale-data warning. The
+published folder contains only the tables the app reads. The committed
+`exports/sample/` data is a frozen Phase 4
+money-model fixture with detection **2 / 2 (100%)**. The app uses it only
+when neither `exports/latest/` nor `exports/published/` is present, and it
 labels that folder as sample data.
 
 ## Streamlit Community Cloud
@@ -153,9 +163,29 @@ This repository does not deploy the app anywhere else.
 2. Open [share.streamlit.io](https://share.streamlit.io) and create an app from
    `SyedFaquar/shiftwise`.
 3. Set the main file path to `app/streamlit_app.py`.
-4. Leave secrets empty. The app reads committed Parquet under `exports/sample/`.
-5. Deploy, then paste the live URL into the placeholder at the top of this
-   README.
+4. Leave secrets empty. The app reads committed Parquet under
+   `exports/published/`, then `exports/sample/` if published files are absent.
+5. Deploy. The live URL is listed at the top of this README.
+
+Refresh the public app after a full local rebuild:
+
+```bash
+make simulate
+make extract
+make publish-landing SOURCE=landing_v1
+make land
+make publish-landing SOURCE=landing_clean
+make land
+make load
+make build
+make export
+make publish-app-data
+```
+
+Commit `exports/published/` and merge to `main`. Community Cloud redeploys
+from `main`. `make publish-app-data` copies only the app-required tables and
+refuses a missing or incomplete latest export, a manifest checksum mismatch,
+or a failed Maryland tie-out.
 
 `app/requirements.txt` is the Community Cloud dependency file so the host does
 not install dbt or Snowflake drivers. Local runs use `make app`. Rebuild the

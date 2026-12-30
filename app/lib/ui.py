@@ -9,7 +9,12 @@ import pandas as pd
 import streamlit as st
 
 from app.lib.data import STALE_AFTER_DAYS, format_last_run, health_snapshot, load_app_tables
-from app.lib.paths import export_cache_token, exports_dir, is_sample_exports
+from app.lib.paths import (
+    export_cache_token,
+    exports_dir,
+    is_published_exports,
+    is_sample_exports,
+)
 
 
 @st.cache_data(show_spinner=False)
@@ -64,16 +69,43 @@ def render_missing_exports(directory: Path | None = None) -> bool:
     return True
 
 
+def published_snapshot_status(snapshot: dict[str, object]) -> str:
+    if snapshot.get("tieout_passed") is False:
+        return "error"
+    planted = int(snapshot.get("defects_planted") or 0)
+    detected = int(snapshot.get("defects_detected") or 0)
+    rate = snapshot.get("detection_rate")
+    missed = planted > 0 and (detected < planted or (rate is not None and float(rate) < 1.0))
+    if missed:
+        return "attention"
+    return "published"
+
+
+def published_snapshot_caption(snapshot: dict[str, object]) -> str:
+    data_through = snapshot.get("data_through_date") or "unknown"
+    exported = format_last_run(snapshot.get("last_run"))
+    return (
+        "Published snapshot of a full simulated run; "
+        f"data through {data_through}, exported {exported}"
+    )
+
+
 def render_health_strip(health_frame: pd.DataFrame) -> dict[str, object]:
     sample = is_sample_exports()
+    published = is_published_exports()
     snapshot = health_snapshot(
         health_frame,
-        today=None if sample else datetime.now(UTC).date(),
+        today=None if sample or published else datetime.now(UTC).date(),
     )
     if sample:
         snapshot["status"] = "sample"
         snapshot["stale"] = False
         st.info("Sample data")
+    elif published:
+        snapshot["stale"] = False
+        snapshot["status"] = published_snapshot_status(snapshot)
+        st.info("Published data")
+        st.caption(published_snapshot_caption(snapshot))
     columns = st.columns(4)
     columns[0].metric("Data through", snapshot["data_through_date"] or "unknown")
     columns[1].metric("Last run", format_last_run(snapshot["last_run"]))

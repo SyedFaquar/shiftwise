@@ -32,6 +32,7 @@ def main() -> None:
             "publish-landing",
             "export",
             "file-report",
+            "publish-app-data",
         ),
     )
     parser.add_argument(
@@ -69,6 +70,18 @@ def main() -> None:
                     },
                     indent=2,
                     default=str,
+                )
+            )
+            return
+
+        if args.command == "publish-app-data":
+            from shiftwise_pipeline.publish_app_data import publish_app_data
+
+            published = publish_app_data()
+            print(
+                json.dumps(
+                    {"publish_app_data": {"published_dir": str(published)}},
+                    indent=2,
                 )
             )
             return

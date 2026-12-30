@@ -1,0 +1,65 @@
+{
+  "detection": {
+    "detected": 6,
+    "detection_rate": 1.0,
+    "missed": [],
+    "planted": 6
+  },
+  "exported_at": "2026-12-30T06:19:51.241260+00:00",
+  "health": {
+    "as_of_date": "2026-07-01",
+    "break_rows": 6,
+    "data_through_date": "2025-12-31",
+    "defects_detected": 6,
+    "defects_planted": 6,
+    "detection_rate": 1.0,
+    "exported_at": "2026-12-30T06:19:51.241260+00:00",
+    "latest_break_periods": 0,
+    "reconciliation_rows": 481,
+    "report_rows": 11,
+    "run_id": "export-20261230T061951Z-0879a5d3",
+    "stale": true,
+    "status": "stale",
+    "tieout_passed": true,
+    "tieout_rows": 13
+  },
+  "input_checksums": {
+    "fct_ewa_transfers": "504bfe0b958bb34efd332a84b5fc18db73f7c640794a3d2ff963801ee8373c8f",
+    "int_ewa__ledger": "b534ab9598500fba42224b72c396cb103e3f47eb4e6ebb412ec0af06e4d948be",
+    "mart_reconciliation_breaks": "8a4ef1b31e23b980637aa31d72e4b324b9e48c1969029ac3d82c9c4031aae033",
+    "rpt_md_ewa_annual": "44d2b6cbfbdaef4e550c7f89da1533b1c4558b5fc44e5da4e665f93c0130e0c9",
+    "rpt_md_tieout": "ca2eb65909f4b9eadf86afde8cc694c5b023ec6dcbdd7fd1814cd4314937097d",
+    "stg_workers": "c9e895a323ef4b2fa9d8675257fd84ff8a2ba27f3d1318ce2131d7bf189aaa67"
+  },
+  "run_id": "export-20261230T061951Z-0879a5d3",
+  "tables": {
+    "app_health": {
+      "rows": 1,
+      "sha256": "46de4ecd7325b3ac92de76e1fd5d29f896b7d52e638ecb5bc9f8b14f6103df2b"
+    },
+    "defect_detection": {
+      "rows": 6,
+      "sha256": "13c11cc107b2a32c10bf88f08d5f789261be1d0782c101a70cf690dad7025f58"
+    },
+    "dim_employer": {
+      "rows": 8,
+      "sha256": "e1dfca123a9201210b8fb33f3f836d4e21b517746b8e55514e6cb9fed7302897"
+    },
+    "mart_reconciliation": {
+      "rows": 481,
+      "sha256": "5a40aea4d3b5269e7b98b3d07a5c88f4054723402425e0b3e83ed8494c0da4bb"
+    },
+    "mart_reconciliation_breaks": {
+      "rows": 6,
+      "sha256": "8a4ef1b31e23b980637aa31d72e4b324b9e48c1969029ac3d82c9c4031aae033"
+    },
+    "rpt_md_ewa_annual": {
+      "rows": 11,
+      "sha256": "44d2b6cbfbdaef4e550c7f89da1533b1c4558b5fc44e5da4e665f93c0130e0c9"
+    },
+    "rpt_md_tieout": {
+      "rows": 13,
+      "sha256": "ca2eb65909f4b9eadf86afde8cc694c5b023ec6dcbdd7fd1814cd4314937097d"
+    }
+  }
+}
