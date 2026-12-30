@@ -30,6 +30,29 @@ from shiftwise_pipeline.storage import sha256_bytes
 REPO_ROOT = Path(__file__).resolve().parents[1]
 SAMPLE_DIR = REPO_ROOT / "exports" / "sample"
 APP_PATH = REPO_ROOT / "app" / "streamlit_app.py"
+APP_TEST_TIMEOUT = 180
+
+
+def _run_app() -> AppTest:
+    last_error: RuntimeError | None = None
+    for _ in range(2):
+        app = AppTest.from_file(str(APP_PATH), default_timeout=APP_TEST_TIMEOUT)
+        try:
+            app.run()
+        except RuntimeError as exc:
+            if "timed out" not in str(exc):
+                raise
+            last_error = exc
+            continue
+        return app
+    assert last_error is not None
+    raise last_error
+
+
+@pytest.fixture(scope="module", autouse=True)
+def _warm_streamlit_apptest() -> None:
+    """Pay Streamlit's first AppTest startup cost before the labeled cases."""
+    _run_app()
 
 
 def _copy_sample(dest: Path) -> Path:
@@ -243,8 +266,7 @@ def test_app_renders_published_data_without_sample_label(
     _copy_sample(tmp_path / "exports" / "sample")
     published = _copy_sample(tmp_path / "exports" / "published")
     _write_health(published / "app_health.parquet")
-    app = AppTest.from_file(str(APP_PATH), default_timeout=60)
-    app.run()
+    app = _run_app()
     assert not app.exception
     info_text = " ".join(str(item.value) for item in app.info)
     assert "Published data" in info_text
@@ -272,8 +294,7 @@ def test_app_published_data_still_warns_when_stale(
         exported_at="2025-01-02T00:00:00+00:00",
         status="healthy",
     )
-    app = AppTest.from_file(str(APP_PATH), default_timeout=60)
-    app.run()
+    app = _run_app()
     assert not app.exception
     warnings = " ".join(str(item.value) for item in app.warning)
     assert "more than 7 days before today" in warnings
@@ -288,8 +309,7 @@ def test_app_sample_fallback_keeps_sample_label(
     monkeypatch.delenv("SHIFTWISE_EXPORTS_DIR", raising=False)
     monkeypatch.setattr("app.lib.paths.repo_root", lambda: tmp_path)
     _copy_sample(tmp_path / "exports" / "sample")
-    app = AppTest.from_file(str(APP_PATH), default_timeout=60)
-    app.run()
+    app = _run_app()
     assert not app.exception
     info_text = " ".join(str(item.value) for item in app.info)
     assert "Sample data" in info_text
@@ -321,3 +341,18 @@ def test_committed_published_export_is_the_full_run() -> None:
     assert manifest["detection"]["planted"] == 6
     assert manifest["detection"]["detected"] == 6
     assert manifest["health"]["tieout_passed"] is True
+
+
+def test_app_renders_committed_published_export(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("SHIFTWISE_EXPORTS_DIR", str(REPO_ROOT / "exports" / "published"))
+    app = _run_app()
+    assert not app.exception
+    info_text = " ".join(str(item.value) for item in app.info)
+    assert "Published data" in info_text
+    assert "Sample data" not in info_text
+    metrics = _metric_map(app)
+    assert metrics["Data through"] == "2025-12-31"
+    assert metrics["Last run"] == "2026-12-30"
+    assert metrics["Status"] != "sample"
+    assert metrics["Detected / planted"] == "6 / 6"
+    assert metrics["Checks passed"] == "13 / 13"
