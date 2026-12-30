@@ -25,8 +25,12 @@ only those files with `st.cache_data`.
   warehouse. A retry may upload a missing remote copy when the checksum
   matches; a different checksum is refused.
 - An empty report or a failed tie-out is not filed.
-- Community Cloud uses committed sample Parquet in `exports/sample/` and
+- Community Cloud uses committed published Parquet in `exports/published/`
+  when present, otherwise the sample in `exports/sample/`, plus
   `app/requirements.txt`. The owner deploys the app from a personal account.
+- `make publish-app-data` copies a verified `exports/latest/` into
+  `exports/published/` and refuses an incomplete export, a checksum mismatch,
+  or a failed tie-out.
 
 ## Consequences
 
@@ -39,6 +43,8 @@ only those files with `st.cache_data`.
 ### Negative
 
 - The live app is only as fresh as the last export.
+- Published Parquet must be refreshed after a full rebuild when the live app
+  should show newer numbers.
 - Sample Parquet must be regenerated when the fixture contract changes.
 
 ### Neutral

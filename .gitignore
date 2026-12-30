@@ -103,13 +103,19 @@ exports/latest/
 exports/.latest-staging/
 exports/.latest-staging-*/
 exports/.latest-previous/
+exports/.published-staging/
+exports/.published-staging-*/
 exports/.export.lock
 
-# Community Cloud sample exports are committed.
+# Community Cloud sample and published full-run exports are committed.
 !exports/sample/
 !exports/sample/*.parquet
 !exports/sample/*.json
 !exports/sample/.gitkeep
+!exports/published/
+!exports/published/*.parquet
+!exports/published/*.json
+!exports/published/.gitkeep
 
 # Notebooks
 .ipynb_checkpoints/

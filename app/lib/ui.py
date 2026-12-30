@@ -9,7 +9,12 @@ import pandas as pd
 import streamlit as st
 
 from app.lib.data import STALE_AFTER_DAYS, format_last_run, health_snapshot, load_app_tables
-from app.lib.paths import export_cache_token, exports_dir, is_sample_exports
+from app.lib.paths import (
+    export_cache_token,
+    exports_dir,
+    is_published_exports,
+    is_sample_exports,
+)
 
 
 @st.cache_data(show_spinner=False)
@@ -66,6 +71,7 @@ def render_missing_exports(directory: Path | None = None) -> bool:
 
 def render_health_strip(health_frame: pd.DataFrame) -> dict[str, object]:
     sample = is_sample_exports()
+    published = is_published_exports()
     snapshot = health_snapshot(
         health_frame,
         today=None if sample else datetime.now(UTC).date(),
@@ -74,6 +80,8 @@ def render_health_strip(health_frame: pd.DataFrame) -> dict[str, object]:
         snapshot["status"] = "sample"
         snapshot["stale"] = False
         st.info("Sample data")
+    elif published:
+        st.info("Published data")
     columns = st.columns(4)
     columns[0].metric("Data through", snapshot["data_through_date"] or "unknown")
     columns[1].metric("Last run", format_last_run(snapshot["last_run"]))

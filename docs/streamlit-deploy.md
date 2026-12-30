@@ -8,18 +8,26 @@ Cloud account. Do not deploy this app to another host from this repository.
 | Setting | Value |
 | --- | --- |
 | Repository | `SyedFaquar/shiftwise` |
-| Branch | `main` after merge, or the Phase 4c branch for a preview |
+| Branch | `main` |
 | Main file path | `app/streamlit_app.py` |
 | Python dependencies | `app/requirements.txt` |
 | Secrets | none |
+| Live URL | https://shiftwise-pddzmjcfkpkcpkjuale8kf.streamlit.app/ |
 
 Community Cloud searches the entrypoint directory first. `app/requirements.txt`
 keeps the public app on Streamlit, pandas, and PyArrow. The root `uv.lock`
 stays the local and CI lockfile.
 
-The app reads `exports/latest/*.parquet` when that folder has files, otherwise
-`exports/sample/*.parquet`. The sample files are committed so the first deploy
-works without DuckDB, Snowflake, or R2.
+The app reads Parquet in this order:
+
+1. `exports/latest/*.parquet` when that local folder has files
+2. `exports/published/*.parquet` when the committed full-run export is present
+3. `exports/sample/*.parquet` as the fallback fixture
+
+`exports/latest/` is gitignored, so Community Cloud shows the committed
+published export. The health strip uses that export's real run and
+data-through dates and a status other than `sample`. The stale-data warning
+still applies when the data-through date is more than seven days before today.
 
 ## Deploy steps
 
@@ -27,20 +35,13 @@ works without DuckDB, Snowflake, or R2.
 2. Create an app from the Shiftwise GitHub repository.
 3. Set **Main file path** to `app/streamlit_app.py`.
 4. Deploy. Confirm Overview, Reconciliation, and State report load.
-5. Copy the public URL into the README live-link placeholder.
+5. The public URL is
+   [https://shiftwise-pddzmjcfkpkcpkjuale8kf.streamlit.app/](https://shiftwise-pddzmjcfkpkcpkjuale8kf.streamlit.app/).
 
-## Refreshing the sample
+## Refreshing published app data
 
-```bash
-make setup
-uv run python scripts/build_sample_exports.py
-```
-
-That script rebuilds the Phase 4 money-model fixture, exports Parquet, and
-overwrites `exports/sample/`. Commit the new sample if Community Cloud should
-show the refreshed numbers.
-
-A full local rebuild is:
+Run a full local rebuild, copy the verified export, commit, and let Community
+Cloud redeploy from `main`:
 
 ```bash
 make simulate
@@ -52,12 +53,33 @@ make land
 make load
 make build
 make export
-make file-report RUN_ID=md-2026-annual
-make app
+make publish-app-data
 ```
 
-`make export` writes `exports/latest/`. `make file-report` files the Maryland
-report under `exports/filed/`. Filed files and `exports/latest/` are gitignored.
+`make export` writes `exports/latest/`. `make publish-app-data` copies that
+folder into `exports/published/` only when the latest export is complete,
+every manifest checksum matches, and the Maryland tie-out passed. It keeps
+`export_manifest.json` with the Parquet files. Commit `exports/published/`
+and merge to `main`. Community Cloud redeploys from `main`.
+
+If the BLS site is unreachable, `make extract` still finishes the operational
+pull. `SHIFTWISE_BLS_FIXTURE` can point at
+`tests/fixtures/bls_jolts_payload.json` for a hermetic extract.
+
+`make file-report RUN_ID=...` files the Maryland report under `exports/filed/`.
+Filed files and `exports/latest/` are gitignored.
+
+## Refreshing the sample
+
+```bash
+make setup
+uv run python scripts/build_sample_exports.py
+```
+
+That script rebuilds the Phase 4 money-model fixture, exports Parquet, and
+overwrites `exports/sample/`. Commit the new sample only when the fallback
+fixture itself should change. Community Cloud uses the sample only when
+`exports/published/` is missing.
 
 ## App pages
 

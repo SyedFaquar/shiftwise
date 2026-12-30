@@ -213,3 +213,14 @@ belong in `docs/adr/`.
   parser bugs still fail the command.
 - Export and filing locks import `fcntl` lazily and fall back to `msvcrt` on
   Windows so other pipeline commands can start.
+
+## 2026-12-30 — Published Community Cloud export
+
+- Community Cloud reads committed `exports/published/` when local
+  `exports/latest/` is absent, then falls back to `exports/sample/`.
+- `make publish-app-data` copies a verified latest export into
+  `exports/published/` and refuses a missing export, a checksum mismatch, or
+  a failed Maryland tie-out.
+- The live app URL is documented in the README. Refreshing the public numbers
+  is a full rebuild, `make publish-app-data`, commit, and a Community Cloud
+  redeploy from `main`.
