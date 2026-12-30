@@ -32,6 +32,12 @@ models:
         description: Reported metric value.
         tests:
           - not_null
+      - name: definition
+        description: Plain-English report field definition.
+      - name: maryland_reference
+        description: Maryland advisory reference.
+      - name: advisory_url
+        description: Advisory URL.
     tests:
       - dbt_utils.unique_combination_of_columns:
           arguments:

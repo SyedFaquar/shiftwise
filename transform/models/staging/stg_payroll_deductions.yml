@@ -25,6 +25,18 @@ models:
         description: Warehouse load timestamp.
         tests:
           - not_null
+      - name: gross_pay_usd
+        description: Gross pay in USD.
+      - name: transfer_deduction_usd
+        description: Transfer deduction in USD.
+      - name: net_pay_usd
+        description: Net pay in USD.
+      - name: file_name
+        description: Source file path.
+      - name: file_version
+        description: Source file version.
+      - name: file_checksum
+        description: Source file checksum.
     tests:
       - dbt_utils.unique_combination_of_columns:
           arguments:

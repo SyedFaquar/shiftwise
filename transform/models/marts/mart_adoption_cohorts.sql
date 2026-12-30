@@ -103,16 +103,30 @@ repeat_use as (
         cohort_workers.worker_id
 ),
 
+cohort_months as (
+    select distinct
+        first_use.employer_id,
+        first_use.first_use_month
+    from first_use
+),
+
 enrolled as (
     select
-        workers.employer_id,
-        cast({{ dbt.date_trunc("month", "workers.enrolled_date") }} as date) as enrolled_month,
+        cohort_months.employer_id,
+        cohort_months.first_use_month,
         count(distinct workers.worker_id) as enrolled_workers
-    from {{ ref("dim_worker") }} as workers
-    where workers.is_current
+    from cohort_months
+    inner join {{ ref("dim_worker") }} as workers
+        on cohort_months.employer_id = workers.employer_id
+            and workers.is_current
+            and workers.enrolled_date < {{ dbt.dateadd("month", 1, "cohort_months.first_use_month") }}
+            and (
+                workers.terminated_date is null
+                or cohort_months.first_use_month <= workers.terminated_date
+            )
     group by
-        workers.employer_id,
-        cast({{ dbt.date_trunc("month", "workers.enrolled_date") }} as date)
+        cohort_months.employer_id,
+        cohort_months.first_use_month
 )
 
 select
@@ -123,12 +137,12 @@ select
     cast(count(distinct repeat_use.worker_id) as bigint) as cohort_workers,
     cast(sum(repeat_use.used_in_month) as bigint) as active_workers,
     cast(
-        cast(sum(repeat_use.used_in_month) as {{ dbt.type_float() }})
+        cast(sum(repeat_use.used_in_month) as decimal(38, 6))
         / nullif(count(distinct repeat_use.worker_id), 0)
         as decimal(38, 6)
     ) as repeat_use_rate,
     cast(
-        cast(count(distinct repeat_use.worker_id) as {{ dbt.type_float() }})
+        cast(count(distinct repeat_use.worker_id) as decimal(38, 6))
         / nullif(max(enrolled.enrolled_workers), 0)
         as decimal(38, 6)
     ) as adoption_rate,
@@ -147,7 +161,7 @@ from repeat_use
 cross join data_through
 left join enrolled
     on repeat_use.employer_id = enrolled.employer_id
-        and repeat_use.first_use_month = enrolled.enrolled_month
+        and repeat_use.first_use_month = enrolled.first_use_month
 group by
     repeat_use.employer_id,
     repeat_use.product_id,

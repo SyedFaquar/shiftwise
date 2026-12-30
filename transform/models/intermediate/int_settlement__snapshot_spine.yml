@@ -26,6 +26,12 @@ models:
         description: is latest snapshot.
         tests:
           - not_null
+      - name: logical_file
+        description: Logical file key.
+      - name: file_name
+        description: Source file path.
+      - name: latest_snapshot_version_num
+        description: Latest snapshot version number.
     tests:
       - dbt_utils.unique_combination_of_columns:
           arguments:

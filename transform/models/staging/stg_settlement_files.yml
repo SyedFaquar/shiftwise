@@ -30,6 +30,18 @@ models:
         description: Warehouse load timestamp.
         tests:
           - not_null
+      - name: transfer_ts
+        description: Transfer timestamp.
+      - name: transfer_date
+        description: Transfer calendar date.
+      - name: amount_usd
+        description: Amount in USD.
+      - name: fee_usd
+        description: Fee in USD.
+      - name: file_name
+        description: Source file path.
+      - name: file_checksum
+        description: Source file checksum.
     tests:
       - dbt_utils.unique_combination_of_columns:
           arguments:

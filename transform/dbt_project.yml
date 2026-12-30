@@ -27,6 +27,7 @@ vars:
   max_advance_ratio: 0.50
   row_count_anomaly_low: 0.50
   row_count_anomaly_high: 2.00
+  row_count_anomaly_zero_floor: 0
 
 models:
   shiftwise:

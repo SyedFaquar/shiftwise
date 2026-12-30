@@ -34,6 +34,9 @@ models:
         description: Settled product amount on the day. Reversals contribute zero.
         tests:
           - not_null
+      - name: updated_at
+        description: Latest source update timestamp for the day's events.
+
     tests:
       - dbt_utils.unique_combination_of_columns:
           arguments:

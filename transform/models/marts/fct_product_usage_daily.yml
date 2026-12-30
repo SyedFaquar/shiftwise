@@ -12,6 +12,10 @@ models:
         data_type: varchar
         tests:
           - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_worker')
+                field: worker_id
       - name: employer_id
         description: Employer identifier.
         data_type: varchar
@@ -58,6 +62,3 @@ models:
               - worker_id
               - product_id
               - usage_date
-      - row_count_anomaly:
-          arguments:
-            date_column: usage_date

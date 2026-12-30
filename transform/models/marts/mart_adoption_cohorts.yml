@@ -52,8 +52,13 @@ models:
         description: active_workers divided by cohort_workers.
         data_type: "{{ 'decimal(38,6)' if target.type == 'duckdb' else 'number(28,6)' }}"
       - name: adoption_rate
-        description: Cohort workers divided by workers enrolled in the first-use month.
+        description: >
+          Cohort workers divided by workers enrolled at the employer on or
+          before the last day of the first-use month and not terminated before
+          that month started.
         data_type: "{{ 'decimal(38,6)' if target.type == 'duckdb' else 'number(28,6)' }}"
+        tests:
+          - not_null
       - name: is_mature
         description: True when the follow-up month has a full month of history.
         data_type: boolean

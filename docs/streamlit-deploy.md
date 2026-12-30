@@ -59,6 +59,12 @@ make app
 `make export` writes `exports/latest/`. `make file-report` files the Maryland
 report under `exports/filed/`. Filed files and `exports/latest/` are gitignored.
 
+## dbt docs
+
+Enable GitHub Pages in the repository settings: Settings > Pages > Source:
+GitHub Actions. The `docs.yml` workflow builds dbt docs and publishes them
+only after a merge to `main`.
+
 ## App pages
 
 - **Overview:** health strip (data-through date, last run, status), settlement

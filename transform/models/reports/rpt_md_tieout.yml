@@ -27,6 +27,8 @@ models:
           - accepted_values:
               arguments:
                 values: [true]
+      - name: difference_value
+        description: Difference between the two tie-out values.
     tests:
       - dbt_utils.unique_combination_of_columns:
           arguments:

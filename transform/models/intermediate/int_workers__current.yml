@@ -2,7 +2,10 @@ version: 2
 
 models:
   - name: int_workers__current
-    description: "One row = one worker current HR attributes"
+    description: >
+      One row = one worker current HR attributes. Workers missing from the
+      latest weekly extract keep their last-known extract attributes. Operational
+      defaults apply only when the worker never appeared in a weekly extract.
     columns:
       - name: worker_id
         description: Hashed worker identifier.
@@ -13,6 +16,16 @@ models:
         description: Current employer identifier.
         tests:
           - not_null
+      - name: hired_date
+        description: Employment start date.
+      - name: terminated_date
+        description: Exit date. Null while the spell is open.
+      - name: hourly_wage_usd
+        description: Current pay rate.
+        tests:
+          - not_null
+      - name: state
+        description: Work state code.
       - name: role
         description: Current job role.
         tests:
@@ -24,16 +37,16 @@ models:
         description: Current work-site code.
         tests:
           - not_null
-      - name: hourly_wage_usd
-        description: Current pay rate.
-        tests:
-          - not_null
       - name: employment_status
         description: Current HR status.
         tests:
           - accepted_values:
               arguments:
                 values: ["active", "leave", "terminated"]
+      - name: enrolled_date
+        description: Product enrollment date.
+      - name: as_of_date
+        description: Extract date of the last-known HR row, or hire date on fallback.
     tests:
       - dbt_utils.unique_combination_of_columns:
           arguments:

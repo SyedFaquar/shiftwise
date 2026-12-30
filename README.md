@@ -129,6 +129,9 @@ The app reads Parquet exports rather than the warehouse; see
 [ADR 0006](docs/adr/0006-app-reads-parquet-exports.md).
 Worker history, missing-extract handling, and cohort maturity are documented
 in [ADR 0007](docs/adr/0007-worker-history-and-usage-cohorts.md).
+GitHub Pages must be enabled under Settings > Pages > Source: GitHub Actions
+before `.github/workflows/docs.yml` can publish dbt docs after a merge to
+`main`.
 
 ## Phase 4 measurements
 

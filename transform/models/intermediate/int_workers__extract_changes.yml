@@ -6,20 +6,23 @@ models:
       One row = one worker x extract date x change. Compares each weekly HR
       extract with the previous extract for the same employer. A worker missing
       from an extract is flagged for review and is not treated as terminated.
-      Only a termination date counts as an exit.
+      Only a termination date counts as an exit. A worker who returns after a
+      missing week is labeled new relative to the previous extract.
     columns:
-      - name: worker_id
-        description: Hashed worker identifier.
-        tests:
-          - not_null
       - name: employer_id
         description: Employer that delivered the extracts.
+        tests:
+          - not_null
+      - name: worker_id
+        description: Hashed worker identifier.
         tests:
           - not_null
       - name: extract_date
         description: Extract date that produced the change row.
         tests:
           - not_null
+      - name: previous_extract_date
+        description: Previous extract date for the same employer.
       - name: change_type
         description: new, changed, or missing. Unchanged first-extract rows are kept as new.
         tests:
@@ -27,6 +30,34 @@ models:
           - accepted_values:
               arguments:
                 values: ["new", "changed", "missing"]
+      - name: hired_date
+        description: Hire date on the current extract row, null when missing.
+      - name: terminated_date
+        description: Termination date when present. Missing extracts do not set this.
+      - name: hourly_wage_usd
+        description: Pay rate on the current or last-known extract row.
+      - name: role
+        description: Role on the current or last-known extract row.
+      - name: location
+        description: Work-site code on the current or last-known extract row.
+      - name: employment_status
+        description: Status on the current or last-known extract row.
+      - name: previous_hourly_wage_usd
+        description: Pay rate on the previous extract.
+      - name: previous_role
+        description: Role on the previous extract.
+      - name: previous_location
+        description: Work-site code on the previous extract.
+      - name: previous_employment_status
+        description: Status on the previous extract.
+      - name: role_changed
+        description: True when role changed versus the previous extract.
+      - name: location_changed
+        description: True when location changed versus the previous extract.
+      - name: pay_rate_changed
+        description: True when pay rate changed versus the previous extract.
+      - name: status_changed
+        description: True when status changed versus the previous extract.
       - name: needs_review
         description: True when the worker is missing from the extract.
         tests:

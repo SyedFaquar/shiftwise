@@ -399,6 +399,156 @@ def test_empty_and_immature_cohorts(tmp_path: Path, monkeypatch: pytest.MonkeyPa
     assert all(row[0] == 0 or row[1] is False for row in rows) or mature
 
 
+def test_missing_from_latest_extract_keeps_last_known_hr_attributes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    duckdb_path = _load_fixture(tmp_path, monkeypatch)
+    connection = duckdb.connect(str(duckdb_path))
+    connection.execute(
+        """
+        insert into raw.workers values
+        (?, ?, '2024-03-15', null, '18.00', 'MD',
+         '2025-10-01T00:00:00+00:00', 'batch1', '2025-10-01T00:00:00+00:00',
+         'workers.parquet', 'batch1', 'abc', '2025-10-01T00:00:00+00:00')
+        """,
+        [WORKER_MISS, EMP_MD],
+    )
+    _hr_insert(
+        connection,
+        WORKER_MISS,
+        "2025-10-06",
+        role="lead",
+        location="site_2",
+        wage="22.00",
+    )
+    _hr_insert(connection, WORKER_MD, "2025-10-06")
+    _hr_insert(connection, WORKER_MD, "2025-10-13")
+    connection.close()
+    _build(duckdb_path)
+    connection = duckdb.connect(str(duckdb_path), read_only=True)
+    current = connection.execute(
+        """
+        select role, location, hourly_wage_usd, employment_status
+        from intermediate.int_workers__current
+        where worker_id = ?
+        """,
+        [WORKER_MISS],
+    ).fetchone()
+    snapshot = connection.execute(
+        """
+        select role, location, hourly_wage_usd, employment_status
+        from snapshots.workers_snapshot
+        where worker_id = ? and dbt_valid_to is null
+        """,
+        [WORKER_MISS],
+    ).fetchone()
+    dim_row = connection.execute(
+        """
+        select role, location, hourly_wage_usd, employment_status, is_current
+        from marts.dim_worker
+        where worker_id = ? and is_current
+        """,
+        [WORKER_MISS],
+    ).fetchone()
+    snapshot_versions = connection.execute(
+        "select count(*) from snapshots.workers_snapshot where worker_id = ?",
+        [WORKER_MISS],
+    ).fetchone()[0]
+    connection.close()
+    expected = ("lead", "site_2", 22.0, "active")
+    assert current[0] == expected[0]
+    assert current[1] == expected[1]
+    assert float(current[2]) == expected[2]
+    assert current[3] == expected[3]
+    assert snapshot[0] == expected[0]
+    assert snapshot[1] == expected[1]
+    assert float(snapshot[2]) == expected[2]
+    assert snapshot[3] == expected[3]
+    assert dim_row[0] == expected[0]
+    assert dim_row[1] == expected[1]
+    assert float(dim_row[2]) == expected[2]
+    assert dim_row[3] == expected[3]
+    assert dim_row[4] is True
+    assert snapshot_versions == 1
+
+
+def test_adoption_rate_uses_enrolled_population_and_late_first_use(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    duckdb_path = _load_fixture(tmp_path, monkeypatch)
+    _build(duckdb_path)
+    connection = duckdb.connect(str(duckdb_path), read_only=True)
+    rows = connection.execute(
+        """
+        select first_use_month, months_since, cohort_workers, adoption_rate
+        from marts.mart_adoption_cohorts
+        """
+    ).fetchall()
+    enrolled = connection.execute(
+        """
+        select count(distinct worker_id)
+        from marts.dim_worker
+        where is_current
+          and enrolled_date < date '2025-11-01'
+          and (terminated_date is null or terminated_date >= date '2025-10-01')
+        """
+    ).fetchone()[0]
+    enrolled_months = {
+        str(row[0])[:7]
+        for row in connection.execute(
+            "select distinct enrolled_date from marts.dim_worker where is_current"
+        ).fetchall()
+    }
+    connection.close()
+    assert rows
+    assert all(row[3] is not None for row in rows)
+    month_rows = [row for row in rows if str(row[0])[:10] == "2025-10-01" and row[1] == 0]
+    assert month_rows
+    assert "2025-10" not in enrolled_months
+    assert enrolled >= month_rows[0][2]
+    expected = month_rows[0][2] / enrolled
+    assert float(month_rows[0][3]) == pytest.approx(expected)
+
+
+def test_adoption_rate_late_first_use_hand_computed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    duckdb_path = _load_fixture(tmp_path, monkeypatch)
+    connection = duckdb.connect(str(duckdb_path))
+    connection.execute(
+        """
+        insert into raw.workers values
+        (?, ?, '2024-03-15', null, '18.00', 'MD',
+         '2025-10-01T00:00:00+00:00', 'batch1', '2025-10-01T00:00:00+00:00',
+         'workers.parquet', 'batch1', 'abc', '2025-10-01T00:00:00+00:00')
+        """,
+        [WORKER_MISS, EMP_MD],
+    )
+    connection.close()
+    _build(duckdb_path)
+    connection = duckdb.connect(str(duckdb_path), read_only=True)
+    row = connection.execute(
+        """
+        select cohort_workers, adoption_rate, first_use_month
+        from marts.mart_adoption_cohorts
+        where months_since = 0
+        """
+    ).fetchone()
+    enrolled = connection.execute(
+        """
+        select count(distinct worker_id)
+        from marts.dim_worker
+        where is_current
+          and enrolled_date < date '2025-11-01'
+        """
+    ).fetchone()[0]
+    connection.close()
+    assert str(row[2])[:10] == "2025-10-01"
+    assert row[0] == 2
+    assert enrolled == 3
+    assert float(row[1]) == pytest.approx(2 / 3)
+
+
 def test_phase5_models_declare_grain_and_contracts() -> None:
     mart_root = TRANSFORM / "models" / "marts"
     for path in sorted(mart_root.glob("*.yml")):

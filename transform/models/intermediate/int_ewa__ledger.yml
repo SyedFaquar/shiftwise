@@ -30,6 +30,32 @@ models:
           - accepted_values:
               arguments:
                 values: ["settled", "short", "unmatched", "reversed"]
+      - name: pay_period_id
+        description: Pay period identifier.
+      - name: transfer_ts
+        description: Transfer timestamp.
+      - name: transfer_date
+        description: Transfer calendar date.
+      - name: fee_usd
+        description: Fee in USD.
+      - name: transfer_status
+        description: Transfer status.
+      - name: settled_amount_usd
+        description: Settled amount in USD.
+      - name: settled_fee_usd
+        description: Settled fee in USD.
+      - name: settlement_line_count
+        description: Count of matching settlement lines.
+      - name: period_deduction_usd
+        description: Payroll deduction total for the worker and period.
+      - name: deduction_line_count
+        description: Count of deduction lines for the worker and period.
+      - name: deducted_amount_usd
+        description: Amount recovered against the transfer.
+      - name: updated_at
+        description: Source update timestamp.
+      - name: still_owed_usd
+        description: Amount still owed after recoveries.
     tests:
       - dbt_utils.unique_combination_of_columns:
           arguments:

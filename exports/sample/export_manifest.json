@@ -55,7 +55,7 @@
     },
     "dim_worker": {
       "rows": 2,
-      "sha256": "eadc414a635027fdc5fe6ae4c56b5c5d5d4a67944348b19225cc729c06b1b0b6"
+      "sha256": "ec46e8476f542f74ae7b032d5f30b44902861f83c0d480a2f360235f62b0af35"
     },
     "fct_ewa_transfers": {
       "rows": 3,
@@ -71,7 +71,7 @@
     },
     "mart_adoption_cohorts": {
       "rows": 13,
-      "sha256": "edc1637eaf33cba3659488f3996c98b468b4fbd4abc8580960fd5a21470c4cde"
+      "sha256": "2e2477313876c554f95796a43f6cc69a48550ec6701e3b6d6c13ee2a5485367e"
     },
     "mart_reconciliation": {
       "rows": 2,

@@ -4,26 +4,26 @@ models:
   - name: stg_client_hr_extract_weekly
     description: "One row = one worker in one weekly client HR extract"
     columns:
-      - name: worker_id
-        description: Hashed worker identifier.
-        tests:
-          - not_null
       - name: employer_id
         description: Employer that delivered the extract.
         tests:
           - not_null
-      - name: extract_date
-        description: Weekly extract date from the file or coverage period.
+      - name: worker_id
+        description: Hashed worker identifier.
         tests:
           - not_null
       - name: hired_date
         description: Employment start date on the extract.
         tests:
           - not_null
+      - name: terminated_date
+        description: Exit date on the extract. Empty while the spell is open.
       - name: hourly_wage_usd
         description: Pay rate on the extract.
         tests:
           - not_null
+      - name: state
+        description: Two-letter state code.
       - name: role
         description: Job role on the extract.
         tests:
@@ -40,6 +40,18 @@ models:
           - accepted_values:
               arguments:
                 values: ["active", "leave", "terminated"]
+      - name: enrolled_date
+        description: Product enrollment date when present.
+      - name: extract_date
+        description: Weekly extract date from the file or coverage period.
+        tests:
+          - not_null
+      - name: file_name
+        description: Landed file path.
+      - name: file_version
+        description: Landed file version.
+      - name: file_checksum
+        description: Landed file checksum.
       - name: loaded_at
         description: Warehouse load timestamp.
         tests:
