@@ -2,7 +2,7 @@
 
 UV ?= uv
 SQL_FILES := $(shell find . \( -path './.venv' -o -path './.git' -o -path './transform' -o -path './transform/target' -o -path './transform/dbt_packages' \) -prune -o -name '*.sql' -print)
-DBT_SQL_FILES := $(shell find transform/models transform/macros -name '*.sql' 2>/dev/null)
+DBT_SQL_FILES := $(shell find transform/models transform/macros transform/snapshots -name '*.sql' 2>/dev/null)
 PYTHONPATH_VALUE := simulator:pipeline:.:app
 SHIFTWISE_DUCKDB_PATH ?= $(abspath transform/dev.duckdb)
 export SHIFTWISE_DUCKDB_PATH
@@ -21,7 +21,7 @@ lint:
 	fi
 	@if [ -n "$(DBT_SQL_FILES)" ]; then \
 		echo "Linting dbt SQL files with sqlfluff..."; \
-		cd transform && DBT_PROFILES_DIR=. $(UV) run dbt deps --project-dir . --profiles-dir . && DBT_PROFILES_DIR=. $(UV) run sqlfluff lint models macros; \
+		cd transform && DBT_PROFILES_DIR=. $(UV) run dbt deps --project-dir . --profiles-dir . && DBT_PROFILES_DIR=. $(UV) run sqlfluff lint models macros snapshots; \
 	fi
 
 test:

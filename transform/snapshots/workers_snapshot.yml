@@ -1,0 +1,30 @@
+version: 2
+
+snapshots:
+  - name: workers_snapshot
+    description: >
+      One row = one worker validity window from the dbt check snapshot.
+      Tracks role, location, pay rate, and status. Missing workers are not
+      hard-deleted because absence from an extract is not a termination.
+    columns:
+      - name: worker_id
+        description: Hashed worker identifier.
+        tests:
+          - not_null
+      - name: role
+        description: Role checked by the snapshot strategy.
+      - name: location
+        description: Work-site code checked by the snapshot strategy.
+      - name: hourly_wage_usd
+        description: Pay rate checked by the snapshot strategy.
+      - name: employment_status
+        description: Status checked by the snapshot strategy.
+      - name: dbt_scd_id
+        description: Snapshot surrogate key.
+        tests:
+          - not_null
+          - unique
+      - name: dbt_valid_from
+        description: Snapshot validity start timestamp.
+        tests:
+          - not_null

@@ -8,24 +8,31 @@ models:
       even when that version has no lines in the period.
     columns:
       - name: transfer_id
+        description: Transfer identifier.
         tests:
           - not_null
       - name: employer_id
+        description: Employer identifier.
         tests:
           - not_null
       - name: pay_period_id
+        description: pay period id.
         tests:
           - not_null
       - name: logical_file
+        description: logical file.
         tests:
           - not_null
       - name: snapshot_file_version
+        description: snapshot file version.
         tests:
           - not_null
       - name: snapshot_version_num
+        description: snapshot version num.
         tests:
           - not_null
       - name: is_latest_snapshot
+        description: is latest snapshot.
         tests:
           - not_null
     tests:

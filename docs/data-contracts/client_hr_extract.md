@@ -3,8 +3,8 @@
 - File type: `client_hr_extract`
 - Grain: one row = one worker employment spell in a client HR drop
 - Delivery: place files under `landing/client_hr_extract/`
-- Cadence: each employer pay period, and again when a corrected file replaces
-  the same coverage period
+- Cadence: weekly extracts, and again when a corrected file replaces the same
+  coverage period. Older files may omit the Phase 5 columns.
 
 Worker IDs are SHA-256 hashes. Employer IDs are roster slugs. The file stores
 no person names, SSNs, or bank details. Coverage periods in file names such as
@@ -20,6 +20,11 @@ no person names, SSNs, or bank details. Coverage periods in file names such as
 | `terminated_date` | date or empty | Turnover and active-spell flags; empty while the spell is open |
 | `hourly_wage_usd` | number > 0 | Accrued-wage and advance-capacity metrics |
 | `state` | two-letter code | State regulation and minimum-wage comparisons |
+| `role` | `associate`, `lead`, or `supervisor` (optional on older files) | Role-change history |
+| `location` | `site_` code (optional on older files) | Work-site history. Not a street address |
+| `employment_status` | `active`, `leave`, or `terminated` (optional) | Status history. Missing from a file is not a termination |
+| `extract_date` | date (optional) | Weekly extract date used for change capture |
+| `enrolled_date` | date (optional) | Product enrollment date for usage eligibility |
 
 ## Forbidden columns
 

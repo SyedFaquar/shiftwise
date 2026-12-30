@@ -1,0 +1,65 @@
+version: 2
+
+exposures:
+  - name: streamlit_overview
+    label: Streamlit Overview
+    type: dashboard
+    maturity: high
+    url: http://localhost:8501/overview
+    description: >
+      Overview page. Reads Parquet exports for health, settlement-defect
+      detection, and Maryland tie-out. Never queries the warehouse.
+    depends_on:
+      - ref('mart_reconciliation')
+      - ref('mart_reconciliation_breaks')
+      - ref('rpt_md_tieout')
+      - ref('dim_employer')
+    owner:
+      name: Shiftwise Analytics
+      email: analytics@example.invalid
+
+  - name: streamlit_reconciliation
+    label: Streamlit Reconciliation
+    type: dashboard
+    maturity: high
+    url: http://localhost:8501/reconciliation
+    description: >
+      Reconciliation page. Drills from pay period breaks into break rows
+      using exported Parquet.
+    depends_on:
+      - ref('mart_reconciliation')
+      - ref('mart_reconciliation_breaks')
+      - ref('dim_employer')
+    owner:
+      name: Shiftwise Analytics
+      email: analytics@example.invalid
+
+  - name: streamlit_state_report
+    label: Streamlit State report
+    type: dashboard
+    maturity: high
+    url: http://localhost:8501/state_report
+    description: >
+      Maryland annual report page and its tie-out checks from Parquet exports.
+    depends_on:
+      - ref('rpt_md_ewa_annual')
+      - ref('rpt_md_tieout')
+    owner:
+      name: Shiftwise Analytics
+      email: analytics@example.invalid
+
+  - name: streamlit_adoption
+    label: Streamlit Adoption
+    type: dashboard
+    maturity: medium
+    url: http://localhost:8501/adoption
+    description: >
+      Adoption page. Shows employer-product cohorts, greys out immature
+      follow-up months, and averages only mature rows.
+    depends_on:
+      - ref('mart_adoption_cohorts')
+      - ref('dim_employer')
+      - ref('fct_product_usage_daily')
+    owner:
+      name: Shiftwise Analytics
+      email: analytics@example.invalid

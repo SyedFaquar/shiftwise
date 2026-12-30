@@ -26,7 +26,7 @@ works without DuckDB, Snowflake, or R2.
 1. Sign in at [https://share.streamlit.io](https://share.streamlit.io).
 2. Create an app from the Shiftwise GitHub repository.
 3. Set **Main file path** to `app/streamlit_app.py`.
-4. Deploy. Confirm Overview, Reconciliation, and State report load.
+4. Deploy. Confirm Overview, Reconciliation, State report, and Adoption load.
 5. Copy the public URL into the README live-link placeholder.
 
 ## Refreshing the sample
@@ -65,3 +65,5 @@ report under `exports/filed/`. Filed files and `exports/latest/` are gitignored.
   defect detection rate, and Maryland tie-out.
 - **Reconciliation:** breaks by pay period, with drill-down to the break rows.
 - **State report:** Maryland annual metrics and `rpt_md_tieout`.
+- **Adoption:** employer-product cohorts. Immature follow-up months are
+  greyed out and excluded from averages.

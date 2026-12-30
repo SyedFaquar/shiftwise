@@ -250,79 +250,96 @@ missing_file_breaks as (
             "params.settlement_grace_days",
             "params.reconciliation_as_of"
         ) }}
+),
+
+combined as (
+    select
+        transfer_breaks.transfer_id,
+        transfer_breaks.worker_id,
+        transfer_breaks.employer_id,
+        transfer_breaks.pay_period_id,
+        transfer_breaks.logical_file,
+        transfer_breaks.file_name,
+        transfer_breaks.file_version,
+        transfer_breaks.file_version_num,
+        transfer_breaks.transfer_amount_usd,
+        transfer_breaks.settled_amount_usd,
+        transfer_breaks.difference_usd,
+        transfer_breaks.break_reason
+    from transfer_breaks
+    union all
+    select
+        unknown_breaks.transfer_id,
+        unknown_breaks.worker_id,
+        unknown_breaks.employer_id,
+        unknown_breaks.pay_period_id,
+        unknown_breaks.logical_file,
+        unknown_breaks.file_name,
+        unknown_breaks.file_version,
+        unknown_breaks.file_version_num,
+        unknown_breaks.transfer_amount_usd,
+        unknown_breaks.settled_amount_usd,
+        unknown_breaks.difference_usd,
+        unknown_breaks.break_reason
+    from unknown_breaks
+    union all
+    select
+        wrong_period_breaks.transfer_id,
+        wrong_period_breaks.worker_id,
+        wrong_period_breaks.employer_id,
+        wrong_period_breaks.pay_period_id,
+        wrong_period_breaks.logical_file,
+        wrong_period_breaks.file_name,
+        wrong_period_breaks.file_version,
+        wrong_period_breaks.file_version_num,
+        wrong_period_breaks.transfer_amount_usd,
+        wrong_period_breaks.settled_amount_usd,
+        wrong_period_breaks.difference_usd,
+        wrong_period_breaks.break_reason
+    from wrong_period_breaks
+    union all
+    select
+        outside_period_breaks.transfer_id,
+        outside_period_breaks.worker_id,
+        outside_period_breaks.employer_id,
+        outside_period_breaks.pay_period_id,
+        outside_period_breaks.logical_file,
+        outside_period_breaks.file_name,
+        outside_period_breaks.file_version,
+        outside_period_breaks.file_version_num,
+        outside_period_breaks.transfer_amount_usd,
+        outside_period_breaks.settled_amount_usd,
+        outside_period_breaks.difference_usd,
+        outside_period_breaks.break_reason
+    from outside_period_breaks
+    union all
+    select
+        missing_file_breaks.transfer_id,
+        missing_file_breaks.worker_id,
+        missing_file_breaks.employer_id,
+        missing_file_breaks.pay_period_id,
+        missing_file_breaks.logical_file,
+        missing_file_breaks.file_name,
+        missing_file_breaks.file_version,
+        missing_file_breaks.file_version_num,
+        missing_file_breaks.transfer_amount_usd,
+        missing_file_breaks.settled_amount_usd,
+        missing_file_breaks.difference_usd,
+        missing_file_breaks.break_reason
+    from missing_file_breaks
 )
 
 select
-    transfer_breaks.transfer_id,
-    transfer_breaks.worker_id,
-    transfer_breaks.employer_id,
-    transfer_breaks.pay_period_id,
-    transfer_breaks.logical_file,
-    transfer_breaks.file_name,
-    transfer_breaks.file_version,
-    transfer_breaks.file_version_num,
-    transfer_breaks.transfer_amount_usd,
-    transfer_breaks.settled_amount_usd,
-    transfer_breaks.difference_usd,
-    transfer_breaks.break_reason
-from transfer_breaks
-union all
-select
-    unknown_breaks.transfer_id,
-    unknown_breaks.worker_id,
-    unknown_breaks.employer_id,
-    unknown_breaks.pay_period_id,
-    unknown_breaks.logical_file,
-    unknown_breaks.file_name,
-    unknown_breaks.file_version,
-    unknown_breaks.file_version_num,
-    unknown_breaks.transfer_amount_usd,
-    unknown_breaks.settled_amount_usd,
-    unknown_breaks.difference_usd,
-    unknown_breaks.break_reason
-from unknown_breaks
-union all
-select
-    wrong_period_breaks.transfer_id,
-    wrong_period_breaks.worker_id,
-    wrong_period_breaks.employer_id,
-    wrong_period_breaks.pay_period_id,
-    wrong_period_breaks.logical_file,
-    wrong_period_breaks.file_name,
-    wrong_period_breaks.file_version,
-    wrong_period_breaks.file_version_num,
-    wrong_period_breaks.transfer_amount_usd,
-    wrong_period_breaks.settled_amount_usd,
-    wrong_period_breaks.difference_usd,
-    wrong_period_breaks.break_reason
-from wrong_period_breaks
-union all
-select
-    outside_period_breaks.transfer_id,
-    outside_period_breaks.worker_id,
-    outside_period_breaks.employer_id,
-    outside_period_breaks.pay_period_id,
-    outside_period_breaks.logical_file,
-    outside_period_breaks.file_name,
-    outside_period_breaks.file_version,
-    outside_period_breaks.file_version_num,
-    outside_period_breaks.transfer_amount_usd,
-    outside_period_breaks.settled_amount_usd,
-    outside_period_breaks.difference_usd,
-    outside_period_breaks.break_reason
-from outside_period_breaks
-union all
-select
-    missing_file_breaks.transfer_id,
-    missing_file_breaks.worker_id,
-    missing_file_breaks.employer_id,
-    missing_file_breaks.pay_period_id,
-    missing_file_breaks.logical_file,
-    missing_file_breaks.file_name,
-    missing_file_breaks.file_version,
-    missing_file_breaks.file_version_num,
-    missing_file_breaks.transfer_amount_usd,
-    missing_file_breaks.settled_amount_usd,
-    missing_file_breaks.difference_usd,
-    missing_file_breaks.break_reason
-from missing_file_breaks
+    combined.transfer_id,
+    combined.worker_id,
+    combined.employer_id,
+    combined.pay_period_id,
+    combined.logical_file,
+    combined.file_name,
+    combined.file_version,
+    combined.file_version_num,
+    cast(combined.transfer_amount_usd as decimal(38, 6)) as transfer_amount_usd,
+    cast(combined.settled_amount_usd as decimal(38, 6)) as settled_amount_usd,
+    cast(combined.difference_usd as decimal(38, 6)) as difference_usd,
+    combined.break_reason
+from combined

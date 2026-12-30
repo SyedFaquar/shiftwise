@@ -5,10 +5,12 @@ models:
     description: "One row = one employer pay period"
     columns:
       - name: payroll_run_id
+        description: Payroll run identifier.
         tests:
           - not_null
           - unique
       - name: employer_id
+        description: Employer identifier.
         tests:
           - not_null
           - relationships:
@@ -16,15 +18,19 @@ models:
                 to: ref('stg_employers')
                 field: employer_id
       - name: period_start
+        description: Period start date.
         tests:
           - not_null
       - name: period_end
+        description: Period end date.
         tests:
           - not_null
       - name: pay_date
+        description: Payroll pay date.
         tests:
           - not_null
       - name: loaded_at
+        description: Warehouse load timestamp.
         tests:
           - not_null
     tests:

@@ -3,12 +3,19 @@ version: 2
 models:
   - name: dim_pay_period
     description: "One row = one employer pay date / pay period"
+    config:
+      contract:
+        enforced: true
     columns:
       - name: pay_period_id
+        description: Payroll run identifier used as the pay period key.
+        data_type: varchar
         tests:
           - not_null
           - unique
       - name: employer_id
+        description: Employer identifier.
+        data_type: varchar
         tests:
           - not_null
           - relationships:
@@ -16,12 +23,18 @@ models:
                 to: ref('dim_employer')
                 field: employer_id
       - name: period_start
+        description: Pay period start date.
+        data_type: date
         tests:
           - not_null
       - name: period_end
+        description: Pay period end date.
+        data_type: date
         tests:
           - not_null
       - name: pay_date
+        description: Payroll pay date.
+        data_type: date
         tests:
           - not_null
     tests:

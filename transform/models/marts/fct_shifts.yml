@@ -1,0 +1,86 @@
+version: 2
+
+models:
+  - name: fct_shifts
+    description: "One row = one shift"
+    config:
+      contract:
+        enforced: true
+    columns:
+      - name: shift_id
+        description: Shift identifier.
+        data_type: varchar
+        tests:
+          - not_null
+          - unique
+      - name: worker_id
+        description: Hashed worker identifier.
+        data_type: varchar
+        tests:
+          - not_null
+      - name: employer_id
+        description: Employer identifier.
+        data_type: varchar
+        tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_employer')
+                field: employer_id
+      - name: worker_sk
+        description: Worker validity window at the shift date.
+        data_type: varchar
+        tests:
+          - relationships:
+              arguments:
+                to: ref('dim_worker')
+                field: worker_sk
+      - name: shift_date
+        description: Calendar date of the shift.
+        data_type: date
+        tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_date')
+                field: date_day
+      - name: hours_worked
+        description: Hours worked on the shift.
+        data_type: "{{ 'decimal(38,6)' if target.type == 'duckdb' else 'number(28,6)' }}"
+        tests:
+          - not_null
+      - name: hourly_wage_usd
+        description: Wage applied to the shift.
+        data_type: "{{ 'decimal(38,6)' if target.type == 'duckdb' else 'number(28,6)' }}"
+        tests:
+          - not_null
+      - name: gross_pay_usd
+        description: Hours times wage.
+        data_type: "{{ 'decimal(38,6)' if target.type == 'duckdb' else 'number(28,6)' }}"
+        tests:
+          - not_null
+      - name: role
+        description: Worker role at the shift date.
+        data_type: varchar
+      - name: location
+        description: Worker location at the shift date.
+        data_type: varchar
+      - name: employment_status
+        description: Worker status at the shift date.
+        data_type: varchar
+      - name: updated_at
+        description: Source update timestamp.
+        data_type: timestamp
+        tests:
+          - not_null
+      - name: loaded_at
+        description: Warehouse load timestamp.
+        data_type: timestamp
+    tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns:
+              - shift_id
+      - row_count_anomaly:
+          arguments:
+            date_column: shift_date

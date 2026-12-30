@@ -3,51 +3,94 @@ version: 2
 models:
   - name: fct_ewa_transfers
     description: "One row = one transfer"
+    config:
+      contract:
+        enforced: true
     columns:
       - name: transfer_id
+        description: Transfer identifier.
+        data_type: varchar
         tests:
           - not_null
           - unique
       - name: worker_id
+        description: Hashed worker identifier.
+        data_type: varchar
         tests:
           - not_null
       - name: employer_id
+        description: Employer identifier.
+        data_type: varchar
         tests:
           - not_null
           - relationships:
               arguments:
                 to: ref('dim_employer')
                 field: employer_id
+      - name: pay_period_id
+        description: Matched pay period identifier.
+        data_type: varchar
+        tests:
+          - relationships:
+              arguments:
+                to: ref('dim_pay_period')
+                field: pay_period_id
+      - name: worker_sk
+        description: Worker validity window at the transfer date.
+        data_type: varchar
+        tests:
+          - relationships:
+              arguments:
+                to: ref('dim_worker')
+                field: worker_sk
       - name: transfer_ts
+        description: Transfer timestamp.
+        data_type: timestamp
         tests:
           - not_null
       - name: transfer_date
+        description: Transfer calendar date.
+        data_type: date
         tests:
           - not_null
           - relationships:
               arguments:
                 to: ref('dim_date')
                 field: date_day
-      - name: pay_period_id
-        tests:
-          - relationships:
-              arguments:
-                to: ref('dim_pay_period')
-                field: pay_period_id
       - name: amount_usd
+        description: Transfer amount.
+        data_type: "{{ 'decimal(38,6)' if target.type == 'duckdb' else 'number(28,6)' }}"
         tests:
           - not_null
       - name: fee_usd
+        description: Transfer fee.
+        data_type: "{{ 'decimal(38,6)' if target.type == 'duckdb' else 'number(28,6)' }}"
         tests:
           - not_null
       - name: status
+        description: Transfer status.
+        data_type: varchar
         tests:
           - accepted_values:
               arguments:
                 values: ["settled", "reversed"]
+      - name: role
+        description: Worker role at the transfer date.
+        data_type: varchar
+      - name: location
+        description: Worker location at the transfer date.
+        data_type: varchar
+      - name: employment_status
+        description: Worker status at the transfer date.
+        data_type: varchar
       - name: updated_at
+        description: Source update timestamp.
+        data_type: timestamp
         tests:
           - not_null
+      - name: loaded_at
+        description: Warehouse load timestamp.
+        data_type: timestamp
     tests:
       - dbt_utils.unique_combination_of_columns:
           arguments:

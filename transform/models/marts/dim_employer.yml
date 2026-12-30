@@ -3,25 +3,50 @@ version: 2
 models:
   - name: dim_employer
     description: "One row = one employer"
+    config:
+      contract:
+        enforced: true
     columns:
       - name: employer_id
+        description: Employer identifier.
+        data_type: varchar
         tests:
           - not_null
           - unique
       - name: employer_name
+        description: Employer display name.
+        data_type: varchar
         tests:
           - not_null
       - name: industry
+        description: Employer industry.
+        data_type: varchar
         tests:
           - not_null
       - name: state
+        description: Employer state code.
+        data_type: varchar
         tests:
           - not_null
+      - name: headcount
+        description: Configured headcount.
+        data_type: integer
       - name: pay_frequency
+        description: Weekly or biweekly payroll cadence.
+        data_type: varchar
         tests:
           - accepted_values:
               arguments:
                 values: ["weekly", "biweekly"]
+      - name: go_live_date
+        description: Product go-live date.
+        data_type: date
+      - name: is_largest_client
+        description: True for the largest client flag.
+        data_type: boolean
+      - name: updated_at
+        description: Source update timestamp.
+        data_type: timestamp
     tests:
       - dbt_utils.unique_combination_of_columns:
           arguments:

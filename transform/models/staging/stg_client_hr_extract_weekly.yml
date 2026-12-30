@@ -1,0 +1,52 @@
+version: 2
+
+models:
+  - name: stg_client_hr_extract_weekly
+    description: "One row = one worker in one weekly client HR extract"
+    columns:
+      - name: worker_id
+        description: Hashed worker identifier.
+        tests:
+          - not_null
+      - name: employer_id
+        description: Employer that delivered the extract.
+        tests:
+          - not_null
+      - name: extract_date
+        description: Weekly extract date from the file or coverage period.
+        tests:
+          - not_null
+      - name: hired_date
+        description: Employment start date on the extract.
+        tests:
+          - not_null
+      - name: hourly_wage_usd
+        description: Pay rate on the extract.
+        tests:
+          - not_null
+      - name: role
+        description: Job role on the extract.
+        tests:
+          - accepted_values:
+              arguments:
+                values: ["associate", "lead", "supervisor"]
+      - name: location
+        description: Work-site code. Not a street address.
+        tests:
+          - not_null
+      - name: employment_status
+        description: HR status on the extract.
+        tests:
+          - accepted_values:
+              arguments:
+                values: ["active", "leave", "terminated"]
+      - name: loaded_at
+        description: Warehouse load timestamp.
+        tests:
+          - not_null
+    tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns:
+              - worker_id
+              - extract_date

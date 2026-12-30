@@ -5,10 +5,12 @@ models:
     description: "One row = one worker employment spell"
     columns:
       - name: worker_id
+        description: Hashed worker identifier.
         tests:
           - not_null
           - unique
       - name: employer_id
+        description: Employer identifier.
         tests:
           - not_null
           - relationships:
@@ -16,12 +18,15 @@ models:
                 to: ref('stg_employers')
                 field: employer_id
       - name: hired_date
+        description: Employment start date.
         tests:
           - not_null
       - name: hourly_wage_usd
+        description: Hourly pay rate in USD.
         tests:
           - not_null
       - name: loaded_at
+        description: Warehouse load timestamp.
         tests:
           - not_null
     tests:

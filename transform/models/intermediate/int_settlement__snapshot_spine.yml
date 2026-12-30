@@ -7,18 +7,23 @@ models:
       a period after a correction empties that period's settlement lines.
     columns:
       - name: employer_id
+        description: Employer identifier.
         tests:
           - not_null
       - name: pay_period_id
+        description: pay period id.
         tests:
           - not_null
       - name: snapshot_file_version
+        description: snapshot file version.
         tests:
           - not_null
       - name: snapshot_version_num
+        description: snapshot version num.
         tests:
           - not_null
       - name: is_latest_snapshot
+        description: is latest snapshot.
         tests:
           - not_null
     tests:

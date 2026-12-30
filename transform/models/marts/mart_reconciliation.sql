@@ -180,42 +180,63 @@ missing_file_rows as (
             "params.settlement_grace_days",
             "params.reconciliation_as_of"
         ) }}
+),
+
+combined as (
+    select
+        settled_rows.pay_period_id,
+        settled_rows.employer_id,
+        settled_rows.pay_date,
+        settled_rows.period_start,
+        settled_rows.period_end,
+        settled_rows.logical_file,
+        settled_rows.file_name,
+        settled_rows.file_version,
+        settled_rows.file_version_num,
+        settled_rows.transfers_paid_usd,
+        settled_rows.deducted_usd,
+        settled_rows.settled_usd,
+        settled_rows.still_owed_usd,
+        settled_rows.difference_usd,
+        settled_rows.reconciliation_status,
+        settled_rows.is_latest_file_version
+    from settled_rows
+    union all
+    select
+        missing_file_rows.pay_period_id,
+        missing_file_rows.employer_id,
+        missing_file_rows.pay_date,
+        missing_file_rows.period_start,
+        missing_file_rows.period_end,
+        missing_file_rows.logical_file,
+        missing_file_rows.file_name,
+        missing_file_rows.file_version,
+        missing_file_rows.file_version_num,
+        missing_file_rows.transfers_paid_usd,
+        missing_file_rows.deducted_usd,
+        missing_file_rows.settled_usd,
+        missing_file_rows.still_owed_usd,
+        missing_file_rows.difference_usd,
+        missing_file_rows.reconciliation_status,
+        missing_file_rows.is_latest_file_version
+    from missing_file_rows
 )
 
 select
-    settled_rows.pay_period_id,
-    settled_rows.employer_id,
-    settled_rows.pay_date,
-    settled_rows.period_start,
-    settled_rows.period_end,
-    settled_rows.logical_file,
-    settled_rows.file_name,
-    settled_rows.file_version,
-    settled_rows.file_version_num,
-    settled_rows.transfers_paid_usd,
-    settled_rows.deducted_usd,
-    settled_rows.settled_usd,
-    settled_rows.still_owed_usd,
-    settled_rows.difference_usd,
-    settled_rows.reconciliation_status,
-    settled_rows.is_latest_file_version
-from settled_rows
-union all
-select
-    missing_file_rows.pay_period_id,
-    missing_file_rows.employer_id,
-    missing_file_rows.pay_date,
-    missing_file_rows.period_start,
-    missing_file_rows.period_end,
-    missing_file_rows.logical_file,
-    missing_file_rows.file_name,
-    missing_file_rows.file_version,
-    missing_file_rows.file_version_num,
-    missing_file_rows.transfers_paid_usd,
-    missing_file_rows.deducted_usd,
-    missing_file_rows.settled_usd,
-    missing_file_rows.still_owed_usd,
-    missing_file_rows.difference_usd,
-    missing_file_rows.reconciliation_status,
-    missing_file_rows.is_latest_file_version
-from missing_file_rows
+    combined.pay_period_id,
+    combined.employer_id,
+    combined.pay_date,
+    combined.period_start,
+    combined.period_end,
+    combined.logical_file,
+    combined.file_name,
+    combined.file_version,
+    combined.file_version_num,
+    cast(combined.transfers_paid_usd as decimal(38, 6)) as transfers_paid_usd,
+    cast(combined.deducted_usd as decimal(38, 6)) as deducted_usd,
+    cast(combined.settled_usd as decimal(38, 6)) as settled_usd,
+    cast(combined.still_owed_usd as decimal(38, 6)) as still_owed_usd,
+    cast(combined.difference_usd as decimal(38, 6)) as difference_usd,
+    combined.reconciliation_status,
+    combined.is_latest_file_version
+from combined

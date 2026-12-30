@@ -79,6 +79,24 @@ def _warehouse(
             ("marts", "fct_ewa_transfers"): _empty(
                 {"transfer_id": pa.string(), "transfer_date": pa.date32()}
             ),
+            ("marts", "dim_worker"): _empty({"worker_sk": pa.string(), "worker_id": pa.string()}),
+            ("marts", "fct_shifts"): _empty({"shift_id": pa.string()}),
+            ("marts", "fct_product_usage_daily"): _empty(
+                {
+                    "worker_id": pa.string(),
+                    "product_id": pa.string(),
+                    "usage_date": pa.date32(),
+                }
+            ),
+            ("marts", "mart_adoption_cohorts"): _empty(
+                {
+                    "employer_id": pa.string(),
+                    "product_id": pa.string(),
+                    "first_use_month": pa.date32(),
+                    "months_since": pa.int64(),
+                    "is_mature": pa.bool_(),
+                }
+            ),
             ("marts", "mart_reconciliation"): _empty(
                 {
                     "employer_id": pa.string(),
@@ -139,6 +157,29 @@ def _warehouse(
                 {
                     "transfer_id": ["xfr_aaaaaaaaaaaaaaaaaaaaaaaa"],
                     "transfer_date": [datetime(2025, 10, 10).date()],
+                }
+            ),
+            ("marts", "dim_worker"): _table(
+                {
+                    "worker_sk": ["sk_1"],
+                    "worker_id": ["wrk_aaaaaaaaaaaaaaaaaaaaaaaa"],
+                }
+            ),
+            ("marts", "fct_shifts"): _table({"shift_id": ["sft_aaaaaaaaaaaaaaaaaaaaaaaa"]}),
+            ("marts", "fct_product_usage_daily"): _table(
+                {
+                    "worker_id": ["wrk_aaaaaaaaaaaaaaaaaaaaaaaa"],
+                    "product_id": ["ewa"],
+                    "usage_date": [datetime(2025, 10, 10).date()],
+                }
+            ),
+            ("marts", "mart_adoption_cohorts"): _table(
+                {
+                    "employer_id": ["emp_harbor_pine_retail"],
+                    "product_id": ["ewa"],
+                    "first_use_month": [datetime(2025, 10, 1).date()],
+                    "months_since": [0],
+                    "is_mature": [True],
                 }
             ),
             ("marts", "mart_reconciliation"): _table(

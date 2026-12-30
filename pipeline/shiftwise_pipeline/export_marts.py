@@ -38,6 +38,14 @@ EXPORT_TABLES: tuple[tuple[str, str, tuple[str, ...]], ...] = (
     ("marts", "dim_pay_period", ("pay_period_id",)),
     ("marts", "dim_date", ("date_day",)),
     ("marts", "fct_ewa_transfers", ("transfer_id",)),
+    ("marts", "dim_worker", ("worker_sk",)),
+    ("marts", "fct_shifts", ("shift_id",)),
+    ("marts", "fct_product_usage_daily", ("worker_id", "product_id", "usage_date")),
+    (
+        "marts",
+        "mart_adoption_cohorts",
+        ("employer_id", "product_id", "first_use_month", "months_since"),
+    ),
     ("marts", "mart_reconciliation", ("employer_id", "pay_period_id", "file_version")),
     (
         "marts",

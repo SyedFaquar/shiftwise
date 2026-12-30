@@ -1,0 +1,87 @@
+version: 2
+
+models:
+  - name: dim_worker
+    description: "One row = one worker x validity window"
+    config:
+      contract:
+        enforced: true
+    columns:
+      - name: worker_sk
+        description: Surrogate key for the worker validity window.
+        data_type: varchar
+        tests:
+          - not_null
+          - unique
+      - name: worker_id
+        description: Hashed worker identifier.
+        data_type: varchar
+        tests:
+          - not_null
+      - name: employer_id
+        description: Employer identifier.
+        data_type: varchar
+        tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_employer')
+                field: employer_id
+      - name: hired_date
+        description: Employment start date.
+        data_type: date
+        tests:
+          - not_null
+      - name: terminated_date
+        description: Exit date. Null while the spell is open. Missing extracts do not set this.
+        data_type: date
+      - name: hourly_wage_usd
+        description: Pay rate during the validity window.
+        data_type: "{{ 'decimal(38,6)' if target.type == 'duckdb' else 'number(28,6)' }}"
+        tests:
+          - not_null
+      - name: state
+        description: Work state code.
+        data_type: varchar
+      - name: role
+        description: Job role during the validity window.
+        data_type: varchar
+        tests:
+          - accepted_values:
+              arguments:
+                values: ["associate", "lead", "supervisor"]
+      - name: location
+        description: Work-site code during the validity window.
+        data_type: varchar
+      - name: employment_status
+        description: HR status during the validity window.
+        data_type: varchar
+        tests:
+          - accepted_values:
+              arguments:
+                values: ["active", "leave", "terminated"]
+      - name: enrolled_date
+        description: Product enrollment date.
+        data_type: date
+      - name: valid_from
+        description: Inclusive start of the validity window.
+        data_type: date
+        tests:
+          - not_null
+      - name: valid_to
+        description: Exclusive end of the validity window. Null when current.
+        data_type: date
+      - name: is_current
+        description: True for the open validity window.
+        data_type: boolean
+        tests:
+          - not_null
+      - name: dbt_scd_id
+        description: Current snapshot surrogate key. Historical windows leave this null.
+        data_type: varchar
+    tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns:
+              - worker_id
+              - valid_from

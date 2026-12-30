@@ -1,0 +1,44 @@
+version: 2
+
+models:
+  - name: int_workers__extract_changes
+    description: >
+      One row = one worker x extract date x change. Compares each weekly HR
+      extract with the previous extract for the same employer. A worker missing
+      from an extract is flagged for review and is not treated as terminated.
+      Only a termination date counts as an exit.
+    columns:
+      - name: worker_id
+        description: Hashed worker identifier.
+        tests:
+          - not_null
+      - name: employer_id
+        description: Employer that delivered the extracts.
+        tests:
+          - not_null
+      - name: extract_date
+        description: Extract date that produced the change row.
+        tests:
+          - not_null
+      - name: change_type
+        description: new, changed, or missing. Unchanged first-extract rows are kept as new.
+        tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ["new", "changed", "missing"]
+      - name: needs_review
+        description: True when the worker is missing from the extract.
+        tests:
+          - not_null
+      - name: is_terminated_exit
+        description: True only when a termination date is present.
+        tests:
+          - not_null
+    tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns:
+              - worker_id
+              - extract_date
+              - change_type

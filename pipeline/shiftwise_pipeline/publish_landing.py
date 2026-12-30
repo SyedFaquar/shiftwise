@@ -9,7 +9,7 @@ from shiftwise_pipeline.config import repo_root
 from shiftwise_pipeline.manifest import load_manifest
 from shiftwise_pipeline.storage import StorageBackend, sha256_bytes
 
-LANDING_FOLDERS = ("settlement", "payroll_deductions")
+LANDING_FOLDERS = ("settlement", "payroll_deductions", "client_hr_extract")
 ALLOWED_SOURCES = ("landing_clean", "landing_v1")
 
 

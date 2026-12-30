@@ -12,6 +12,7 @@ REQUIRED_TABLES = (
     "rpt_md_ewa_annual",
     "rpt_md_tieout",
     "dim_employer",
+    "mart_adoption_cohorts",
     "app_health",
     "defect_detection",
 )

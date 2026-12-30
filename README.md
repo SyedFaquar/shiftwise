@@ -79,9 +79,9 @@ and writes accepted objects to `raw/`. Parseable contract failures can copy to `
 unparseable, unknown-folder, and extra-column rejections keep only metadata
 `reason.json`. `make load` copies new `raw/` objects into DuckDB by default,
 or into Snowflake when key-pair variables are set. `make build` runs
-`dbt build` for staging, money models, reconciliation marts, and the
-Maryland annual report, then source freshness. `make export` writes marts and
-reports to `exports/latest/`. `make file-report RUN_ID=...` files the Maryland
+`dbt build` for staging, money models, worker history, usage cohorts,
+reconciliation marts, and the Maryland annual report, then source freshness.
+`make export` writes marts and reports to `exports/latest/`. `make file-report RUN_ID=...` files the Maryland
 report once under `exports/filed/md/<period>/<run_id>.parquet` and refuses an
 empty report or a failed tie-out. `make app` starts Streamlit against
 `exports/latest/` when present, otherwise the committed sample in
@@ -102,7 +102,7 @@ docs/                 ADRs, data contracts, analysis briefs, build log
 simulator/            Product-data simulator and employer config
 pipeline/             Extract, land, and load jobs
 transform/            dbt project, DuckDB dev target, and staging models
-app/                  Streamlit v1: Overview, Reconciliation, and State report
+app/                  Streamlit: Overview, Reconciliation, State report, and Adoption
 exports/sample/       Committed sample Parquet for local runs and Community Cloud
 exports/latest/       Local `make export` output, gitignored
 supabase/migrations/  Operational schema
@@ -127,6 +127,8 @@ The first Maryland annual report window is documented in
 [ADR 0005](docs/adr/0005-maryland-ewa-reporting-period.md).
 The app reads Parquet exports rather than the warehouse; see
 [ADR 0006](docs/adr/0006-app-reads-parquet-exports.md).
+Worker history, missing-extract handling, and cohort maturity are documented
+in [ADR 0007](docs/adr/0007-worker-history-and-usage-cohorts.md).
 
 ## Phase 4 measurements
 

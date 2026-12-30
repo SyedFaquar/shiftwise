@@ -24,9 +24,9 @@
     "tieout_rows": 13
   },
   "input_checksums": {
-    "fct_ewa_transfers": "cb6e03be567edc8425d5f2876977f61d331ab077664726fcc71930f7972b12d2",
-    "int_ewa__ledger": "e16fa857996d10f62a29be5d49c8b0779f14ff9faa4b4061f36c3adf01b56636",
-    "mart_reconciliation_breaks": "318738a3cd792791c605bd89c7ca23f48f115904eb7c3b4c713ad94edee37771",
+    "fct_ewa_transfers": "73b37dfa58d03f555018bed6272a38cc762d70667bb33839ad3c2ea1c6949503",
+    "int_ewa__ledger": "a4a4a6e000a812a67f71c005c1876c9ebe609bb827e90d7bbd6c8335b4d41c18",
+    "mart_reconciliation_breaks": "4080b3ac440d921b7b57ce915856506a583f70e199fa9d0f56c6743a3fe50064",
     "rpt_md_ewa_annual": "fab9bbcb6be2611b9c0f9ef66c43da6a602161e13f6928a269f67c1a905377d2",
     "rpt_md_tieout": "4f06ad783a41d5aa9c9b142e0514a597d9691c9bb5c4aa7b90a87773caa89340",
     "stg_workers": "b482385b727113321a00a9084e2f1dddb0d3a2f629b5aed4112b75109800d169"
@@ -47,15 +47,31 @@
     },
     "dim_employer": {
       "rows": 1,
-      "sha256": "eba47f5b425f7364e45a2be96eadc15e17fda0b60068d5bb30ecce28e38ed024"
+      "sha256": "e22f803a83a53f604f2b572a347dbe1b3655f01dbe140a6d23fa33492fb329fa"
     },
     "dim_pay_period": {
       "rows": 1,
       "sha256": "8f69b9390cd30ebd0122f8c54d1e8767c957bb5700d117a79ed238fc297a6931"
     },
+    "dim_worker": {
+      "rows": 2,
+      "sha256": "eadc414a635027fdc5fe6ae4c56b5c5d5d4a67944348b19225cc729c06b1b0b6"
+    },
     "fct_ewa_transfers": {
       "rows": 3,
-      "sha256": "cb6e03be567edc8425d5f2876977f61d331ab077664726fcc71930f7972b12d2"
+      "sha256": "73b37dfa58d03f555018bed6272a38cc762d70667bb33839ad3c2ea1c6949503"
+    },
+    "fct_product_usage_daily": {
+      "rows": 3,
+      "sha256": "742e6950a89895e73b90aedb06962813cd60b0d723f5324ad10a03a03938ccbb"
+    },
+    "fct_shifts": {
+      "rows": 0,
+      "sha256": "5bf1ade419ad0dbb17d41e6d180891b55557ca3d6cb22c5ada24951329c5f2af"
+    },
+    "mart_adoption_cohorts": {
+      "rows": 13,
+      "sha256": "edc1637eaf33cba3659488f3996c98b468b4fbd4abc8580960fd5a21470c4cde"
     },
     "mart_reconciliation": {
       "rows": 2,
@@ -63,7 +79,7 @@
     },
     "mart_reconciliation_breaks": {
       "rows": 2,
-      "sha256": "318738a3cd792791c605bd89c7ca23f48f115904eb7c3b4c713ad94edee37771"
+      "sha256": "4080b3ac440d921b7b57ce915856506a583f70e199fa9d0f56c6743a3fe50064"
     },
     "report_fields_md": {
       "rows": 11,
