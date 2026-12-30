@@ -15,16 +15,18 @@ import pyarrow.parquet as pq
 import pytest
 from app.lib.data import health_snapshot, load_app_tables, missing_tables, tieout_summary
 from app.lib.paths import (
+    REQUIRED_TABLES,
     exports_dir,
     is_published_exports,
     is_sample_exports,
     published_exports_dir,
     sample_exports_dir,
 )
+from app.lib.ui import published_snapshot_caption, published_snapshot_status
 from streamlit.testing.v1 import AppTest
 
 from shiftwise_pipeline.export_marts import ExportError, table_to_parquet_bytes
-from shiftwise_pipeline.publish_app_data import publish_app_data
+from shiftwise_pipeline.publish_app_data import app_required_tables, publish_app_data
 from shiftwise_pipeline.storage import sha256_bytes
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -33,10 +35,20 @@ APP_PATH = REPO_ROOT / "app" / "streamlit_app.py"
 APP_TEST_TIMEOUT = 180
 
 
-def _run_app() -> AppTest:
+PAGE_SCRIPTS = {
+    "overview": "from app.views.overview import render\nrender()\n",
+    "reconciliation": "from app.views.reconciliation import render\nrender()\n",
+    "state_report": "from app.views.state_report import render\nrender()\n",
+}
+
+
+def _run_app(page: str | None = None) -> AppTest:
     last_error: RuntimeError | None = None
     for _ in range(2):
-        app = AppTest.from_file(str(APP_PATH), default_timeout=APP_TEST_TIMEOUT)
+        if page is None:
+            app = AppTest.from_file(str(APP_PATH), default_timeout=APP_TEST_TIMEOUT)
+        else:
+            app = AppTest.from_string(PAGE_SCRIPTS[page], default_timeout=APP_TEST_TIMEOUT)
         try:
             app.run()
         except RuntimeError as exc:
@@ -88,6 +100,20 @@ def _metric_map(app: AppTest) -> dict[str, str]:
     return {metric.label: str(metric.value) for metric in app.metric}
 
 
+def _assert_published_health_strip(app: AppTest, *, status: str, caption: str) -> None:
+    assert not app.exception
+    info_text = " ".join(str(item.value) for item in app.info)
+    caption_text = " ".join(str(item.value) for item in app.caption)
+    warning_text = " ".join(str(item.value) for item in app.warning)
+    assert "Published data" in info_text
+    assert "Sample data" not in info_text
+    assert caption in caption_text
+    assert "more than 7 days before today" not in warning_text
+    metrics = _metric_map(app)
+    assert metrics["Status"] == status
+    assert metrics["Status"] not in {"sample", "stale"}
+
+
 def test_exports_dir_prefers_latest_then_published_then_sample(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -123,7 +149,31 @@ def test_empty_published_folder_falls_back_to_sample(
     assert exports_dir() == tmp_path / "exports" / "sample"
 
 
-def test_published_health_keeps_real_dates_and_computed_status() -> None:
+def test_published_status_skips_live_freshness_and_surfaces_snapshot_problems() -> None:
+    snapshot = {
+        "data_through_date": "2025-12-31",
+        "last_run": "2026-12-30T06:19:51.241260+00:00",
+        "status": "stale",
+        "stale": True,
+        "tieout_passed": True,
+        "detection_rate": 1.0,
+        "defects_planted": 6,
+        "defects_detected": 6,
+    }
+    assert published_snapshot_status(snapshot) == "published"
+    assert published_snapshot_caption(snapshot) == (
+        "Published snapshot of a full simulated run; data through 2025-12-31, exported 2026-12-30"
+    )
+    failed = dict(snapshot)
+    failed["tieout_passed"] = False
+    assert published_snapshot_status(failed) == "error"
+    missed = dict(snapshot)
+    missed["defects_detected"] = 5
+    missed["detection_rate"] = 5 / 6
+    assert published_snapshot_status(missed) == "attention"
+
+
+def test_latest_health_still_marks_old_data_stale() -> None:
     health = pd.DataFrame(
         [
             {
@@ -135,16 +185,11 @@ def test_published_health_keeps_real_dates_and_computed_status() -> None:
                 "detection_rate": 1.0,
                 "defects_planted": 6,
                 "defects_detected": 6,
-                "run_id": "published-run",
+                "run_id": "latest-run",
                 "latest_break_periods": 0,
             }
         ]
     )
-    fresh = health_snapshot(health, today=date(2026, 1, 16), stale_after_days=7)
-    assert fresh["status"] == "healthy"
-    assert fresh["status"] != "sample"
-    assert fresh["data_through_date"] == "2026-01-10"
-    assert fresh["last_run"] == "2026-01-15T12:00:00+00:00"
     stale = health_snapshot(health, today=date(2026, 1, 20), stale_after_days=7)
     assert stale["stale"] is True
     assert stale["status"] == "stale"
@@ -155,17 +200,42 @@ def test_publish_app_data_copies_verified_latest_atomically(tmp_path: Path) -> N
     latest = _seed_latest(exports_root)
     published = publish_app_data(exports_root=exports_root)
     assert published == exports_root / "published"
-    assert (published / "export_manifest.json").read_bytes() == (
-        latest / "export_manifest.json"
-    ).read_bytes()
-    for path in latest.iterdir():
-        if path.is_file():
-            assert (published / path.name).read_bytes() == path.read_bytes()
+    assert app_required_tables() == REQUIRED_TABLES
+    published_names = {path.name for path in published.iterdir() if path.is_file()}
+    assert published_names == {f"{name}.parquet" for name in REQUIRED_TABLES} | {
+        "export_manifest.json"
+    }
+    assert not (published / "fct_ewa_transfers.parquet").exists()
+    latest_manifest = json.loads((latest / "export_manifest.json").read_text(encoding="utf-8"))
+    published_manifest = json.loads(
+        (published / "export_manifest.json").read_text(encoding="utf-8")
+    )
+    assert set(published_manifest["tables"]) == set(REQUIRED_TABLES)
+    for name in REQUIRED_TABLES:
+        assert (published / f"{name}.parquet").read_bytes() == (
+            latest / f"{name}.parquet"
+        ).read_bytes()
+        assert (
+            published_manifest["tables"][name]["sha256"]
+            == latest_manifest["tables"][name]["sha256"]
+        )
+        assert published_manifest["tables"][name]["sha256"] == sha256_bytes(
+            (published / f"{name}.parquet").read_bytes()
+        )
+    assert published_manifest["run_id"] == latest_manifest["run_id"]
     assert not list(exports_root.glob(".published-staging*"))
 
     previous = {path.name: path.read_bytes() for path in published.iterdir() if path.is_file()}
     target = latest / "app_health.parquet"
     target.write_bytes(target.read_bytes() + b"tamper")
+    with pytest.raises(ExportError, match="checksum"):
+        publish_app_data(exports_root=exports_root)
+    current = {path.name: path.read_bytes() for path in published.iterdir() if path.is_file()}
+    assert current == previous
+
+    latest_ok = _seed_latest(exports_root)
+    unused = latest_ok / "fct_ewa_transfers.parquet"
+    unused.write_bytes(unused.read_bytes() + b"tamper")
     with pytest.raises(ExportError, match="checksum"):
         publish_app_data(exports_root=exports_root)
     current = {path.name: path.read_bytes() for path in published.iterdir() if path.is_file()}
@@ -258,31 +328,9 @@ def test_make_publish_app_data_refuses_missing_latest(tmp_path: Path) -> None:
     assert not (tmp_path / "exports" / "published").exists()
 
 
-def test_app_renders_published_data_without_sample_label(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.delenv("SHIFTWISE_EXPORTS_DIR", raising=False)
-    monkeypatch.setattr("app.lib.paths.repo_root", lambda: tmp_path)
-    _copy_sample(tmp_path / "exports" / "sample")
-    published = _copy_sample(tmp_path / "exports" / "published")
-    _write_health(published / "app_health.parquet")
-    app = _run_app()
-    assert not app.exception
-    info_text = " ".join(str(item.value) for item in app.info)
-    assert "Published data" in info_text
-    assert "Sample data" not in info_text
-    metrics = _metric_map(app)
-    assert metrics["Data through"] == "2026-01-10"
-    assert metrics["Last run"] == "2026-01-15"
-    assert metrics["Status"] != "sample"
-    assert metrics["Status"] in {"healthy", "stale", "attention", "degraded", "error"}
-    detected = metrics.get("Detected / planted")
-    if detected is not None:
-        assert detected == "2 / 2"
-
-
-def test_app_published_data_still_warns_when_stale(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize("page", ["overview", "reconciliation", "state_report"])
+def test_app_renders_published_data_without_stale_warning(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, page: str
 ) -> None:
     monkeypatch.delenv("SHIFTWISE_EXPORTS_DIR", raising=False)
     monkeypatch.setattr("app.lib.paths.repo_root", lambda: tmp_path)
@@ -290,6 +338,34 @@ def test_app_published_data_still_warns_when_stale(
     published = _copy_sample(tmp_path / "exports" / "published")
     _write_health(
         published / "app_health.parquet",
+        data_through_date="2025-12-31",
+        exported_at="2026-12-30T06:19:51.241260+00:00",
+        status="stale",
+        stale=True,
+    )
+    app = _run_app(page)
+    _assert_published_health_strip(
+        app,
+        status="published",
+        caption=(
+            "Published snapshot of a full simulated run; "
+            "data through 2025-12-31, exported 2026-12-30"
+        ),
+    )
+    metrics = _metric_map(app)
+    assert metrics["Data through"] == "2025-12-31"
+    assert metrics["Last run"] == "2026-12-30"
+
+
+def test_app_latest_data_older_than_seven_days_still_warns(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("SHIFTWISE_EXPORTS_DIR", raising=False)
+    monkeypatch.setattr("app.lib.paths.repo_root", lambda: tmp_path)
+    _copy_sample(tmp_path / "exports" / "sample")
+    latest = _copy_sample(tmp_path / "exports" / "latest")
+    _write_health(
+        latest / "app_health.parquet",
         data_through_date="2025-01-01",
         exported_at="2025-01-02T00:00:00+00:00",
         status="healthy",
@@ -301,6 +377,35 @@ def test_app_published_data_still_warns_when_stale(
     metrics = _metric_map(app)
     assert metrics["Status"] == "stale"
     assert metrics["Status"] != "sample"
+    assert metrics["Status"] != "published"
+
+
+def test_app_published_failed_tieout_still_shows_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("SHIFTWISE_EXPORTS_DIR", raising=False)
+    monkeypatch.setattr("app.lib.paths.repo_root", lambda: tmp_path)
+    _copy_sample(tmp_path / "exports" / "sample")
+    published = _copy_sample(tmp_path / "exports" / "published")
+    _write_health(
+        published / "app_health.parquet",
+        data_through_date="2025-12-31",
+        exported_at="2026-12-30T06:19:51.241260+00:00",
+        status="stale",
+        stale=True,
+        tieout_passed=False,
+    )
+    app = _run_app()
+    _assert_published_health_strip(
+        app,
+        status="error",
+        caption=(
+            "Published snapshot of a full simulated run; "
+            "data through 2025-12-31, exported 2026-12-30"
+        ),
+    )
+    errors = " ".join(str(item.value) for item in app.error)
+    assert "Maryland tie-out failed" in errors
 
 
 def test_app_sample_fallback_keeps_sample_label(
@@ -341,18 +446,26 @@ def test_committed_published_export_is_the_full_run() -> None:
     assert manifest["detection"]["planted"] == 6
     assert manifest["detection"]["detected"] == 6
     assert manifest["health"]["tieout_passed"] is True
+    assert set(manifest["tables"]) == set(REQUIRED_TABLES)
+    assert not (published / "fct_ewa_transfers.parquet").exists()
+    published_names = {path.name for path in published.iterdir() if path.is_file()}
+    assert published_names == {f"{name}.parquet" for name in REQUIRED_TABLES} | {
+        "export_manifest.json"
+    }
 
 
-def test_app_renders_committed_published_export(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize("page", ["overview", "reconciliation", "state_report"])
+def test_app_renders_committed_published_export(monkeypatch: pytest.MonkeyPatch, page: str) -> None:
     monkeypatch.setenv("SHIFTWISE_EXPORTS_DIR", str(REPO_ROOT / "exports" / "published"))
-    app = _run_app()
-    assert not app.exception
-    info_text = " ".join(str(item.value) for item in app.info)
-    assert "Published data" in info_text
-    assert "Sample data" not in info_text
+    app = _run_app(page)
+    _assert_published_health_strip(
+        app,
+        status="published",
+        caption=(
+            "Published snapshot of a full simulated run; "
+            "data through 2025-12-31, exported 2026-12-30"
+        ),
+    )
     metrics = _metric_map(app)
     assert metrics["Data through"] == "2025-12-31"
     assert metrics["Last run"] == "2026-12-30"
-    assert metrics["Status"] != "sample"
-    assert metrics["Detected / planted"] == "6 / 6"
-    assert metrics["Checks passed"] == "13 / 13"

@@ -28,9 +28,10 @@ only those files with `st.cache_data`.
 - Community Cloud uses committed published Parquet in `exports/published/`
   when present, otherwise the sample in `exports/sample/`, plus
   `app/requirements.txt`. The owner deploys the app from a personal account.
-- `make publish-app-data` copies a verified `exports/latest/` into
-  `exports/published/` and refuses an incomplete export, a checksum mismatch,
-  or a failed tie-out.
+- `make publish-app-data` copies the app-required tables from a verified
+  `exports/latest/` into `exports/published/` and refuses an incomplete
+  export, a checksum mismatch, or a failed tie-out. The published manifest
+  lists only that copied subset.
 
 ## Consequences
 

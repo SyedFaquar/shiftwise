@@ -25,9 +25,11 @@ The app reads Parquet in this order:
 3. `exports/sample/*.parquet` as the fallback fixture
 
 `exports/latest/` is gitignored, so Community Cloud shows the committed
-published export. The health strip uses that export's real run and
-data-through dates and a status other than `sample`. The stale-data warning
-still applies when the data-through date is more than seven days before today.
+published export. The health strip labels that snapshot `published` and
+captions its data-through and export dates. A committed simulated snapshot is
+not a live feed, so the seven-day stale warning applies only to
+`exports/latest/`. Published data still shows `error` when the Maryland
+tie-out failed and `attention` when settlement defects were missed.
 
 ## Deploy steps
 
@@ -56,11 +58,14 @@ make export
 make publish-app-data
 ```
 
-`make export` writes `exports/latest/`. `make publish-app-data` copies that
-folder into `exports/published/` only when the latest export is complete,
-every manifest checksum matches, and the Maryland tie-out passed. It keeps
-`export_manifest.json` with the Parquet files. Commit `exports/published/`
-and merge to `main`. Community Cloud redeploys from `main`.
+`make export` writes `exports/latest/`. `make publish-app-data` copies only
+the tables the app reads into `exports/published/` when the latest export is
+complete, every manifest checksum matches, and the Maryland tie-out passed.
+The published folder keeps a filtered `export_manifest.json` whose table
+checksums match the copied subset. Tables the app does not load, including
+`fct_ewa_transfers.parquet`, stay out of the committed snapshot. Commit
+`exports/published/` and merge to `main`. Community Cloud redeploys from
+`main`.
 
 If the BLS site is unreachable, `make extract` still finishes the operational
 pull. `SHIFTWISE_BLS_FIXTURE` can point at

@@ -41,21 +41,9 @@
       "rows": 6,
       "sha256": "13c11cc107b2a32c10bf88f08d5f789261be1d0782c101a70cf690dad7025f58"
     },
-    "dim_date": {
-      "rows": 2557,
-      "sha256": "f09c52c975d4e438859fd13d2de1fece86b9f2e4a0e7aeeb4077b08c8f0272d2"
-    },
     "dim_employer": {
       "rows": 8,
       "sha256": "e1dfca123a9201210b8fb33f3f836d4e21b517746b8e55514e6cb9fed7302897"
-    },
-    "dim_pay_period": {
-      "rows": 478,
-      "sha256": "56e785936350d9f964666bc1c967577e211c62f6546aa2953fd6c625d0659bb0"
-    },
-    "fct_ewa_transfers": {
-      "rows": 42765,
-      "sha256": "504bfe0b958bb34efd332a84b5fc18db73f7c640794a3d2ff963801ee8373c8f"
     },
     "mart_reconciliation": {
       "rows": 481,
@@ -64,10 +52,6 @@
     "mart_reconciliation_breaks": {
       "rows": 6,
       "sha256": "8a4ef1b31e23b980637aa31d72e4b324b9e48c1969029ac3d82c9c4031aae033"
-    },
-    "report_fields_md": {
-      "rows": 11,
-      "sha256": "101c376e6ab90d945d73ffc6a53685789c9d47508d697ac102dd1a970322a4da"
     },
     "rpt_md_ewa_annual": {
       "rows": 11,

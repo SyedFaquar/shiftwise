@@ -224,3 +224,6 @@ belong in `docs/adr/`.
 - The live app URL is documented in the README. Refreshing the public numbers
   is a full rebuild, `make publish-app-data`, commit, and a Community Cloud
   redeploy from `main`.
+- Published snapshots skip the live seven-day stale check and show status
+  `published`, unless the snapshot itself has a failed tie-out or missed
+  defects. `make publish-app-data` now copies only the tables the app reads.

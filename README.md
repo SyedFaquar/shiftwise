@@ -83,8 +83,9 @@ or into Snowflake when key-pair variables are set. `make build` runs
 Maryland annual report, then source freshness. `make export` writes marts and
 reports to `exports/latest/`. `make file-report RUN_ID=...` files the Maryland
 report once under `exports/filed/md/<period>/<run_id>.parquet` and refuses an
-empty report or a failed tie-out. `make publish-app-data` copies a complete,
-verified `exports/latest/` into `exports/published/` for Community Cloud.
+empty report or a failed tie-out. `make publish-app-data` copies the
+app-required tables from a complete, verified `exports/latest/` into
+`exports/published/` for Community Cloud.
 `make app` starts Streamlit against `exports/latest/` when present, otherwise
 the committed published export in `exports/published/`, otherwise the sample
 in `exports/sample/`. The app never queries DuckDB or Snowflake.
@@ -145,8 +146,10 @@ On the seeded small-employer fixture used by the settlement-defect test:
 The committed `exports/published/` data is a full seeded pipeline run. It
 shows detection **6 / 6 (100%)** and a passing Maryland tie-out so the live
 app can run on Streamlit Community Cloud without warehouse credentials. The
-app labels that folder as published data and shows its real run and
-data-through dates. The committed `exports/sample/` data is a frozen Phase 4
+app labels that folder as published data, shows its real run and
+data-through dates, and does not apply the live stale-data warning. The
+published folder contains only the tables the app reads. The committed
+`exports/sample/` data is a frozen Phase 4
 money-model fixture with detection **2 / 2 (100%)**. The app uses it only
 when neither `exports/latest/` nor `exports/published/` is present, and it
 labels that folder as sample data.
@@ -180,8 +183,9 @@ make publish-app-data
 ```
 
 Commit `exports/published/` and merge to `main`. Community Cloud redeploys
-from `main`. `make publish-app-data` refuses a missing or incomplete latest
-export, a manifest checksum mismatch, or a failed Maryland tie-out.
+from `main`. `make publish-app-data` copies only the app-required tables and
+refuses a missing or incomplete latest export, a manifest checksum mismatch,
+or a failed Maryland tie-out.
 
 `app/requirements.txt` is the Community Cloud dependency file so the host does
 not install dbt or Snowflake drivers. Local runs use `make app`. Rebuild the
